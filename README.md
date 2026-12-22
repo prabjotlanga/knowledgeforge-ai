@@ -1,68 +1,45 @@
 # KnowledgeForge AI
 
-Ask questions about PDFs, Markdown and text files from a local browser. The Bedrock version retrieves passages with Titan embeddings and asks Amazon Nova Lite to answer with numbered citations. Expand a citation to check the original text and page.
+Ask questions about PDFs, Markdown and text files. Expand a citation to check the original passage and page.
 
 ## V1 architecture
 
-The browser, API and vector store run on the same Mac. Only Bedrock mode sends text to AWS. The browser never needs AWS credentials.
+The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and searches by keyword overlap. Only a question and its matching passages go to the model. AWS credentials stay on the server.
 
-```mermaid
-flowchart TB
-  subgraph Local["Local machine"]
-    UI["Browser · document chat and usage meter"]
-    API["FastAPI · retrieval and citation checks"]
-    Hash["Offline word hashing"]
-    Store[("ChromaDB · vectors, text and page numbers")]
-    UI -->|File or question| API
-    API -->|Results and usage| UI
-    API <-->|Offline only| Hash
-    API <-->|Index or retrieve| Store
-  end
-  subgraph AWS["Amazon Bedrock · optional"]
-    T["Titan Text Embeddings V2"]
-    N["Nova Lite"]
-  end
-  API -->|Chunks or question| T
-  T -->|Vector and token count| API
-  API -->|Question and retrieved passages| N
-  N -->|Answer and token counts| API
-```
+![KnowledgeForge architecture showing FastAPI and ChromaDB on the Mac, with IAM-authorized calls to Amazon Bedrock Mantle in Oregon](docs/architecture.svg)
+
+[Open full-size diagram](docs/architecture.svg) · [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/)
+
+The diagram describes the locally tested Mantle integration. The published code below supports offline search and the separate Titan and Nova configuration.
 
 ## From upload to answer
 
-This sequence shows a Bedrock session. Offline searches skip both model calls and return matching passages directly.
-
 ```mermaid
 sequenceDiagram
-    actor User
     participant UI as Browser
     participant API as FastAPI
-    participant DB as ChromaDB
-    participant T as Titan
-    participant N as Nova Lite
-    User->>UI: Upload atlas.md
-    UI->>API: POST /upload
-    API->>API: Extract pages and split into chunks
-    loop Each chunk
-        API->>T: Embed text
-        T-->>API: Vector and embedding tokens
+    participant DB as Local ChromaDB
+    participant M as Bedrock Mantle
+    UI->>API: Upload atlas.md
+    API->>API: Split text and hash words
+    API->>DB: Store passages, vectors and page references
+    API-->>UI: Show indexed files
+    UI->>API: Who approves a rollback?
+    API->>DB: Search with a hashed question
+    DB-->>API: Return up to four matching passages
+    alt Matching evidence
+        API->>M: Sign and send question and numbered passages
+        M-->>API: GPT-OSS 20B answer and token counts
+        API->>API: Validate citation numbers
+        API-->>UI: Show answer, sources and token usage
+    else No matches
+        API-->>UI: Report no matches without calling AWS
     end
-    API->>DB: Store vectors, passages and metadata
-    API-->>UI: Document list and upload usage
-    User->>UI: When does Atlas deploy?
-    UI->>API: POST /chat
-    API->>T: Embed question
-    T-->>API: Vector and embedding tokens
-    API->>DB: Search nearest vectors
-    DB-->>API: Up to four passages
-    API->>N: Question and numbered evidence
-    N-->>API: Answer and input/output counts
-    API->>API: Check citation IDs against passages
-    API-->>UI: Answer, sources and X-Usage header
-    UI-->>User: Show citations and update session totals
 ```
 
 ## Token usage and estimated cost
+
+The Mantle demo reports input and output tokens. Cost estimates below apply only to the Titan and Nova configuration.
 
 The meter updates when each request finishes. It uses Titan's `inputTextTokenCount` and Nova's `usage.inputTokens` and `usage.outputTokens`. New chat clears messages while keeping usage. Reloading resets the tab's totals. The tracker excludes other tabs, startup checks and unrelated AWS activity.
 
@@ -90,7 +67,7 @@ Open [the chat](http://127.0.0.1:8000), index [atlas.md](atlas.md), and ask **Wh
 
 Offline mode ranks passages by hashed word overlap. It runs entirely on your machine and displays excerpts without generating an answer.
 
-## Run with Amazon Bedrock
+## Run with Amazon Bedrock Runtime (Titan and Nova)
 
 The guided launcher expects an AWS CLI console-login profile called `knowledgeforge` and an IAM user named `knowledgeforge-dev`. The identity needs permission to sign in locally and `bedrock:InvokeModel` for Titan Text Embeddings V2, the Nova Lite inference profile and its destination models. See [AWS CLI login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html).
 
@@ -112,7 +89,7 @@ For another authorized identity, verify it with STS, then set `BEDROCK_MODEL_ID=
 1. FastAPI accepts a UTF-8 text or Markdown file or a PDF with selectable text. Uploads are limited to 2 MB and 40 chunks.
 2. Each page becomes 1,000-character passages with 150 characters of overlap. The filename and page number travel with each passage.
 3. Chroma stores the vectors locally. Offline and Titan vectors use separate collections.
-4. The chat endpoint retrieves up to four passages. In Bedrock mode, Nova receives the question and these passages. The app checks that citation numbers refer to retrieved passages. Readers still need to verify that the cited text supports each claim.
+4. The chat endpoint retrieves up to four passages. In the Bedrock Runtime configuration, Nova receives the question and these passages. The app checks that citation numbers refer to retrieved passages. Readers still need to verify that the cited text supports each claim.
 
 ## Development notes
 
