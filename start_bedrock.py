@@ -34,7 +34,7 @@ def main():
             for i, s in enumerate(data["sources"], 1)
         ):
             raise SystemExit("Atlas check failed. Expected Thursday and an Atlas citation.")
-    uvicorn.run(app, host="127.0.0.1", port=8001)
+    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("PORT", "8001")))
 
 
 if __name__ == "__main__":

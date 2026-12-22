@@ -2,6 +2,8 @@
 
 Ask questions about PDFs, Markdown and text files. Expand a citation to check the original passage and page.
 
+[Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Troubleshooting](#troubleshooting)
+
 ## V1 architecture
 
 The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and searches by keyword overlap. Only a question and its matching passages go to the model. AWS credentials stay on the server.
@@ -10,7 +12,7 @@ The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in
 
 [Open full-size diagram](docs/architecture.svg) · [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/)
 
-The diagram describes the locally tested Mantle integration. The published code below supports offline search and the separate Titan and Nova configuration.
+[mantle.py](mantle.py) signs requests to the Mantle Chat Completions API with AWS Signature Version 4. The app also supports offline search and a separate Titan and Nova configuration.
 
 ## From upload to answer
 
@@ -37,20 +39,73 @@ sequenceDiagram
     end
 ```
 
-## Token usage and estimated cost
+## Run with Bedrock Mantle
 
-The Mantle demo reports input and output tokens. Cost estimates below apply only to the Titan and Nova configuration.
+### 1. Install and test locally
 
-The meter updates when each request finishes. It uses Titan's `inputTextTokenCount` and Nova's `usage.inputTokens` and `usage.outputTokens`. New chat clears messages while keeping usage. Reloading resets the tab's totals. The tracker excludes other tabs, startup checks and unrelated AWS activity.
+Use Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The commands below use a macOS or Linux shell. The example uses Python 3.13 and AWS CLI 2.32.0 or newer for browser login.
 
-| Model usage | USD per million tokens | Example tokens | Estimated USD |
-|---|---:|---:|---:|
-| Nova Lite input | 0.06 | 2,000 | 0.000120 |
-| Nova Lite output | 0.24 | 500 | 0.000120 |
-| Titan V2 question embedding | 0.02 | 50 | 0.000001 |
-| **Example question** | | **2,550** | **0.000241** |
+```bash
+git clone https://github.com/prabjotlanga/knowledgeforge-ai.git
+cd knowledgeforge-ai
+uv sync --locked --python 3.13
+uv run python -m pytest -q
+```
 
-Uploads add embedding costs separately. The API calculates in integer nanodollars. Missing counts or unsupported model pricing make the estimate unavailable. These example US on-demand rates are fixed in [app.py](app.py). Check [AWS pricing](https://aws.amazon.com/bedrock/pricing/) before relying on the estimate for budgeting.
+The tests mock cloud calls. They require no AWS credentials. If you already have the repository, start in its root and skip the first two commands.
+
+### 2. Configure AWS access
+
+Use a development identity with [GPT-OSS 20B](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-20b.html) access in Oregon (`us-west-2`). The guided launcher checks for an IAM user named `knowledgeforge-dev`. For [AWS CLI browser login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html), the user needs console access and the `SignInLocalDevelopmentAccess` managed policy.
+
+For the [Mantle inference permission](https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock-mantle.html), replace `ACCOUNT_ID` with your 12-digit AWS account ID and attach this policy to the development identity. The app uses the default project and a fixed model ID, so it does not need model discovery permissions.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "bedrock-mantle:CreateInference",
+    "Resource": "arn:aws:bedrock-mantle:us-west-2:ACCOUNT_ID:project/default",
+    "Condition": {
+      "StringEquals": {"bedrock-mantle:Model": "openai.gpt-oss-20b"}
+    }
+  }]
+}
+```
+
+### 3. Sign in and start the chatbot
+
+Run these commands in the same terminal. Skip `aws login` if the profile already has a valid session. Enter the authorization code only in the terminal that started login.
+
+```bash
+export AWS_PROFILE=knowledgeforge
+export AWS_REGION=us-west-2
+export BEDROCK_MODEL_ID=openai.gpt-oss-20b
+aws login --profile "$AWS_PROFILE" --region "$AWS_REGION" --remote
+aws sts get-caller-identity --region "$AWS_REGION"
+```
+
+Verify that the ARN ends in `user/knowledgeforge-dev` before starting. The next command makes a **billable inference request** using [atlas.md](atlas.md). The launcher checks for Thursday and a citation to Atlas before opening the server.
+
+```bash
+uv run python start_bedrock.py
+```
+
+Open [KnowledgeForge](http://127.0.0.1:8001) and check for **Mantle · GPT-OSS 20B**. Ask **Who approves a rollback?** Expect the release captain and a citation to page 1 of `atlas.md`. Expand the source to verify it. Press Control-C to stop the server.
+
+For an existing authorized role or a differently named user, set the same region and model with your own profile, verify the identity, then run `uv run uvicorn app:app --host 127.0.0.1 --port 8001`. This skips the launcher check. Upload `atlas.md` manually.
+
+### Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Login expired or wrong identity | Repeat browser login with the intended profile and verify the STS ARN. |
+| HTTP 401 | Check the account’s access to GPT-OSS in Oregon. A model listing alone does not confirm inference access. |
+| HTTP 403 | Check the project ARN, region, model condition and `bedrock-mantle:CreateInference`. |
+| HTTP 429 | Check the account’s Mantle quotas and retry later. |
+| No matching passages | Upload a document in the active mode and use words from its text. Queries without matches stay local. |
+| Port 8001 is in use | Stop the previous server or set `PORT=8002 uv run python start_bedrock.py` and open port 8002. |
 
 ## Try it without AWS
 
@@ -75,6 +130,7 @@ Bedrock receives document chunks, questions and retrieved text. Model requests i
 
 ```bash
 export AWS_PROFILE=knowledgeforge AWS_REGION=us-east-1
+export BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0
 aws login --profile "$AWS_PROFILE" --region "$AWS_REGION" --remote
 aws sts get-caller-identity
 uv run python start_bedrock.py
@@ -84,11 +140,26 @@ Skip login if already authenticated. The launcher indexes Atlas, checks for a Th
 
 For another authorized identity, verify it with STS, then set `BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0` in your environment and run the uvicorn command above. This skips the guided check. Index documents again when switching modes.
 
+## Token usage and estimated cost
+
+Mantle reports input and output tokens. Its cost field displays **Unavailable** because the app has no Mantle price configured. Cost estimates below apply only to the Titan and Nova configuration.
+
+The meter updates when each request finishes. It uses Titan's `inputTextTokenCount` and Nova's `usage.inputTokens` and `usage.outputTokens`. New chat clears messages while keeping usage. Reloading resets the tab's totals. The tracker excludes other tabs, startup checks and unrelated AWS activity.
+
+| Model usage | USD per million tokens | Example tokens | Estimated USD |
+|---|---:|---:|---:|
+| Nova Lite input | 0.06 | 2,000 | 0.000120 |
+| Nova Lite output | 0.24 | 500 | 0.000120 |
+| Titan V2 question embedding | 0.02 | 50 | 0.000001 |
+| **Example question** | | **2,550** | **0.000241** |
+
+Uploads add embedding costs separately. The API calculates in integer nanodollars. Missing counts or unsupported model pricing make the estimate unavailable. These example US on-demand rates are fixed in [app.py](app.py). Check [AWS pricing](https://aws.amazon.com/bedrock/pricing/) before relying on the estimate for budgeting.
+
 ## How retrieval works
 
 1. FastAPI accepts a UTF-8 text or Markdown file or a PDF with selectable text. Uploads are limited to 2 MB and 40 chunks.
 2. Each page becomes 1,000-character passages with 150 characters of overlap. The filename and page number travel with each passage.
-3. Chroma stores the vectors locally. Offline and Titan vectors use separate collections.
+3. Chroma stores the vectors locally. Offline search, Mantle and Titan each use separate collections. Re-index files when switching modes.
 4. The chat endpoint retrieves up to four passages. In the Bedrock Runtime configuration, Nova receives the question and these passages. The app checks that citation numbers refer to retrieved passages. Readers still need to verify that the cited text supports each claim.
 
 ## Development notes

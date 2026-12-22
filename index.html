@@ -68,7 +68,7 @@ textarea{resize:none;flex:1;min-width:0;background:none;outline:none;border:0;pa
 <div class="bar" id="bar"></div>
 <div id="rows"></div>
 <div class="row cost">Est. cost <strong id="cost">$0.000000</strong></div>
-<details><summary>How usage is calculated</summary><p style="color:inherit;margin-top:8px">This tab since page load, including uploads and new chats. Updated after each response. Estimated USD per million tokens for Nova Lite input $0.06, output $0.24 and Titan V2 embeddings $0.02. Offline search uses no AWS tokens. Refresh resets totals.</p></details>
+<details><summary>How usage is calculated</summary><p style="color:inherit;margin-top:8px">This tab since page load, including uploads and new chats. Updated after each response. Estimated USD per million tokens for Nova Lite input $0.06, output $0.24 and Titan V2 embeddings $0.02. Offline search uses no AWS tokens. Mantle shows token counts only. Refresh resets totals.</p></details>
 </section></aside>
 <main>
 <header><button id="menu" data-icon="menu" aria-label="Documents and usage"></button>Document chat <span id="mode">Connecting…</span></header>
@@ -125,9 +125,9 @@ function meter(u){
 meter()
 function render(s){
  cloud=!!s.model
- $('mode').textContent=cloud?'Bedrock':'Offline search'
+ $('mode').textContent=s.model==='openai.gpt-oss-20b'?'Mantle · GPT-OSS 20B':cloud?'Bedrock':'Offline search'
  $('mode').title=s.mode
- $('privacy').textContent=cloud?'AWS receives document text and questions. Check answers against the sources.':'Local search only · No AWS charges'
+ $('privacy').textContent=s.model==='openai.gpt-oss-20b'?'Local keyword search · Questions and matching passages go to AWS Mantle':cloud?'AWS receives document text and questions. Check answers against the sources.':'Local search only · No AWS charges'
  $('count').textContent=s.files.length
  $('files').replaceChildren()
  for(const f of s.files)add($('files'),'div',f,'doc').prepend(icon('file'))

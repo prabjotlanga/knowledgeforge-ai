@@ -53,3 +53,26 @@ def test_bedrock_meter(client, monkeypatch):
     runtime.converse.side_effect = ClientError({"Error":{"Code":"AccessDeniedException"}},"Converse")
     error = client.post("/chat", json={"question":"When?"})
     assert error.status_code == 502 and not usage(error)["complete"]
+
+
+def test_mantle_local_search(client, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "model", app.mantle.MODEL)
+    monkeypatch.setattr(app, "use_mantle", True)
+    session = Mock()
+    monkeypatch.setattr(app.mantle.boto3, "Session", session)
+    from botocore.credentials import Credentials
+    session.return_value.get_credentials.return_value = Credentials("test", "test")
+    post = Mock(return_value=app.mantle.httpx.Response(200, json={
+        "choices": [{"message": {"content": "Thursday [1]"}}],
+        "usage": {"prompt_tokens": 64, "completion_tokens": 5}}))
+    monkeypatch.setattr(app.mantle.httpx, "post", post)
+    client.post("/upload",files={"file":("atlas.md",b"Atlas deploys Thursdays")}).raise_for_status()
+    client.post("/chat", json={"question":"bananas"}).raise_for_status()
+    post.assert_not_called()
+    res = client.post("/chat",json={"question":"When does Atlas deploy?"})
+    assert res.json()["answer"] == "Thursday [1]"
+    assert usage(res) == dict(input=64, output=5, embedding=0, complete=True, nanoUSD=None)
+    assert post.call_args.args[0].endswith(".api.aws/v1/chat/completions")
+    post.return_value = app.mantle.httpx.Response(401)
+    assert client.post("/chat",json={"question":"Atlas"}).status_code == 502
