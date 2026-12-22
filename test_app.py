@@ -76,3 +76,40 @@ def test_mantle_local_search(client, monkeypatch):
     assert post.call_args.args[0].endswith(".api.aws/v1/chat/completions")
     post.return_value = app.mantle.httpx.Response(401)
     assert client.post("/chat",json={"question":"Atlas"}).status_code == 502
+
+
+def test_document_removal(client):
+    name = "guide #1.md"
+    for filename, data in [(name, b"zebra " * 200), (name, b"zebra revision"),
+                           ("other.md", b"lemur")]:
+        client.post("/upload", files={"file": (filename, data)}).raise_for_status()
+    assert client.get("/status").json()["chunks"] == 4
+    assert client.delete("/documents").status_code == 400
+    assert client.delete("/documents/guide%20%231.md").json()["files"] == ["other.md"]
+    assert client.delete("/documents/guide%20%231.md").status_code == 404
+    assert client.get("/status").json()["chunks"] == 1
+    assert not client.post("/chat", json={"question": "zebra"}).json()["sources"]
+    assert client.post("/chat", json={"question": "lemur"}).json()["sources"]
+    client.post("/upload", files={"file": ("second.md", b"otter")}).raise_for_status()
+    for _ in range(2):
+        state = client.delete("/documents?confirm=true").json()
+        assert state["files"] == [] and state["chunks"] == 0
+    assert client.post("/chat", json={"question": "lemur"}).status_code == 400
+    assert client.post("/upload", files={"file": (name, b"zebra")}).json()["chunks"] == 1
+
+
+def test_launcher_keeps_cleared_index_empty(client, monkeypatch):
+    import app
+    import start_bedrock as launcher
+    persistent = app.index
+    sts = Mock()
+    sts.get_caller_identity.return_value = {"Arn": "arn:aws:iam::123456789012:user/knowledgeforge-dev"}
+    monkeypatch.setattr(launcher.boto3, "client", lambda *a, **kw: sts)
+    def check_sample(application):
+        assert app.index is not persistent
+        client.post("/upload", files={"file": ("atlas.md", b"Atlas")}).raise_for_status()
+        assert app.index.count() == 1
+    monkeypatch.setattr(launcher, "check_atlas", check_sample)
+    monkeypatch.setattr(launcher.uvicorn, "run", Mock())
+    launcher.main()
+    assert app.index is persistent and persistent.count() == 0

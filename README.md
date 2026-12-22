@@ -92,9 +92,17 @@ Verify that the ARN ends in `user/knowledgeforge-dev` before starting. The next 
 uv run python start_bedrock.py
 ```
 
-Open [KnowledgeForge](http://127.0.0.1:8001) and check for **Mantle · GPT-OSS 20B**. Ask **Who approves a rollback?** Expect the release captain and a citation to page 1 of `atlas.md`. Expand the source to verify it. Press Control-C to stop the server.
+Open [KnowledgeForge](http://127.0.0.1:8001) and check for **Mantle · GPT-OSS 20B**. Upload [atlas.md](atlas.md) if it is absent from the sidebar. Ask **Who approves a rollback?** Expect the release captain and a citation to page 1 of `atlas.md`. Expand the source to verify it. Press Control-C to stop the server.
 
 For an existing authorized role or a differently named user, set the same region and model with your own profile, verify the identity, then run `uv run uvicorn app:app --host 127.0.0.1 --port 8001`. This skips the launcher check. Upload `atlas.md` manually.
+
+## Remove documents
+
+Open **Documents** in the sidebar, or use the menu on a small screen. Click the trash icon beside a filename and confirm **Remove** to delete all its indexed versions. **Clear all** removes every indexed document in the active mode after confirmation. Cancel or press Escape to keep them.
+
+Both actions remove passages and vectors from future searches. Original files, previous chat messages and other modes’ collections stay intact. Upload a file again to restore it. The Atlas startup check uses an isolated temporary collection, so the sample stays deleted after a restart.
+
+The API supports `DELETE /documents/{filename}` and `DELETE /documents?confirm=true`. URL-encode the filename.
 
 ### Troubleshooting
 
@@ -136,7 +144,7 @@ aws sts get-caller-identity
 uv run python start_bedrock.py
 ```
 
-Skip login if already authenticated. The launcher indexes Atlas, checks for a Thursday answer citing the sample, then serves [the Bedrock app](http://127.0.0.1:8001). If AWS reports pending account verification, use offline mode until verification finishes.
+Skip login if already authenticated. The launcher temporarily indexes Atlas, checks for a Thursday answer citing the sample, then serves [the Bedrock app](http://127.0.0.1:8001). If AWS reports pending account verification, use offline mode until verification finishes.
 
 For another authorized identity, verify it with STS, then set `BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0` in your environment and run the uvicorn command above. This skips the guided check. Index documents again when switching modes.
 

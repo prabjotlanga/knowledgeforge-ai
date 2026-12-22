@@ -96,6 +96,26 @@ def status():
             "files": sorted({item["file"] for item in metadata}), "chunks": len(metadata)}
 
 
+@app.delete("/documents/{filename}")
+def delete_document(filename: str):
+    # Each sidebar entry groups all indexed revisions of a filename.
+    where = {"file": filename}
+    if not index.get(where=where, limit=1, include=[])["ids"]:
+        raise HTTPException(404, "Document already removed. Refresh the page.")
+    index.delete(where=where)
+    return status()
+
+
+@app.delete("/documents")
+def clear_documents(confirm: bool = False):
+    if not confirm:
+        raise HTTPException(400, "Confirm clearing this document index.")
+    # Every uploaded chunk has a positive page number. Keep the collection
+    # itself so the running server can accept new uploads immediately.
+    index.delete(where={"page": {"$gte": 1}})
+    return status()
+
+
 @app.post("/upload")
 def upload(file: UploadFile, request: Request):
     name = Path(file.filename or "").name

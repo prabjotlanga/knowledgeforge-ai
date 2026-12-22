@@ -1,6 +1,9 @@
 """Run the Atlas smoke test before serving Bedrock Q&A on loopback."""
 import os
 from pathlib import Path
+from uuid import uuid4
+
+import chromadb
 
 import boto3
 import uvicorn
@@ -21,7 +24,19 @@ def main():
     arn = boto3.client("sts", region_name=os.environ["AWS_REGION"]).get_caller_identity()["Arn"]
     if not arn.endswith(":user/knowledgeforge-dev"):
         raise SystemExit("Expected the knowledgeforge-dev IAM user. Check AWS_PROFILE and credentials.")
-    from app import app
+    import app
+    # Test only the bundled sample, never the user's persistent documents.
+    persistent = app.index
+    app.index = chromadb.EphemeralClient().create_collection(
+        "startup_" + uuid4().hex, embedding_function=None)
+    try:
+        check_atlas(app.app)
+    finally:
+        app.index = persistent
+    uvicorn.run(app.app, host="127.0.0.1", port=int(os.getenv("PORT", "8001")))
+
+
+def check_atlas(app):
     sample = Path(__file__).with_name("atlas.md").read_bytes()
     with TestClient(app) as client:
         check_response(client.post("/upload", files={"file": ("atlas.md", sample)}))
@@ -34,7 +49,6 @@ def main():
             for i, s in enumerate(data["sources"], 1)
         ):
             raise SystemExit("Atlas check failed. Expected Thursday and an Atlas citation.")
-    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("PORT", "8001")))
 
 
 if __name__ == "__main__":
