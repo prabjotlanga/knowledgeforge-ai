@@ -1,37 +1,49 @@
 # KnowledgeForge AI
 
-Single-user document Q&A with FastAPI, ChromaDB, Titan Text Embeddings V2 and Bedrock Converse.
+Ask questions about PDFs, Markdown and text files from a local browser. The Bedrock version retrieves passages with Titan embeddings and asks Amazon Nova Lite to answer with numbered citations. Expand a citation to check the original text and page.
 
-## Try the offline demo on macOS
+## Try it without AWS
 
-Install uv, then run from the repository root with BEDROCK_MODEL_ID unset.
+With [uv](https://docs.astral.sh/uv/) installed, run these commands from the repository root on macOS.
 
-    uv sync --locked
-    uv run pytest -q
-    uv run uvicorn app:app --host 127.0.0.1 --port 8000
+```bash
+uv sync --locked
+uv run pytest -q
+unset BEDROCK_MODEL_ID
+uv run uvicorn app:app --host 127.0.0.1 --port 8000
+```
 
-Open http://127.0.0.1:8000 and index atlas.md. Ask “When does Atlas deploy?” The excerpt should say Thursdays. Offline mode uses hashed words and shows passages without generating answers.
+Open [the chat](http://127.0.0.1:8000), index [atlas.md](atlas.md), and ask **When does Atlas deploy?** The matching passage says Thursdays. Ask who approves a rollback to find the release captain.
 
-## Enable Bedrock
+Offline mode ranks passages by hashed word overlap. It runs entirely on your machine and displays excerpts without generating an answer.
 
-Stop the server with Control-C. For an AWS CLI console-login profile, replace PROFILE below with your profile name.
+## Run with Amazon Bedrock
 
-    export AWS_PROFILE=PROFILE AWS_REGION=us-east-1
-    aws login --profile "$AWS_PROFILE" --region "$AWS_REGION"
-    aws sts get-caller-identity
-    export BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0
-    uv run uvicorn app:app --host 127.0.0.1 --port 8000
+The guided launcher expects an AWS CLI console-login profile called `knowledgeforge` and an IAM user named `knowledgeforge-dev`. The identity needs permission to sign in locally and `bedrock:InvokeModel` for Titan Text Embeddings V2, the Nova Lite inference profile and its destination models. See [AWS CLI login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html).
 
-Verify the example US inference profile is available to your account or select a supported Converse model in the Bedrock console. The role needs bedrock:InvokeModel on Titan V2 and the selected model, including the inference profile and its destination models when applicable. Requests can incur charges and US cross-region inference can route across US regions.
+Bedrock receives document chunks, questions and retrieved text. Model requests incur usage charges. The default US inference profile can route requests across US regions. Use the sample document first.
 
-Reload and re-index atlas.md in the separate Bedrock collection. Ask the same question and check the citation against the displayed passage. Ask about Atlas pricing to test abstention.
+```bash
+export AWS_PROFILE=knowledgeforge AWS_REGION=us-east-1
+aws login --profile "$AWS_PROFILE" --region "$AWS_REGION" --remote
+aws sts get-caller-identity
+uv run python start_bedrock.py
+```
 
-## Pipeline and limitations
+Skip login if already authenticated. The launcher indexes Atlas, checks for a Thursday answer citing the sample, then serves [the Bedrock app](http://127.0.0.1:8001). If AWS reports pending account verification, use offline mode until verification finishes.
 
-PDF pages or UTF-8 text → 1,000-character windows with 150-character overlap → embeddings → local Chroma → four nearest chunks → Converse → citation ID validation. IDs are checked for range only. Verify factual support manually.
+For another authorized identity, verify it with STS, then set `BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0` in your environment and run the uvicorn command above. This skips the guided check. Index documents again when switching modes.
 
-Use trusted sample documents only. Bedrock receives document chunks, questions and retrieved text. Local plaintext and vectors persist in .data. Changed files add versions. Set INDEX_PATH to a fresh directory to start over. No authentication, OCR or conversational memory. Keep the server on loopback.
+## How retrieval works
 
-## Guided Bedrock launch for the development IAM user
+1. FastAPI accepts a UTF-8 text or Markdown file or a PDF with selectable text. Uploads are limited to 2 MB and 40 chunks.
+2. Each page becomes 1,000-character passages with 150 characters of overlap. The filename and page number travel with each passage.
+3. Chroma stores the vectors locally. Offline and Titan vectors use separate collections.
+4. The chat endpoint retrieves up to four passages. In Bedrock mode, Nova receives the question and these passages. The app checks that citation numbers refer to retrieved passages. Readers still need to verify that the cited text supports each claim.
 
-If the browser callback fails, use `aws login --profile knowledgeforge --region us-east-1 --remote` and enter the code only in Terminal. Once signed in as knowledgeforge-dev, run `uv run python start_bedrock.py`. This invokes paid models using the sample, checks for Thursday and an Atlas citation, and starts http://127.0.0.1:8001 on success. The offline app can stay on port 8000.
+## Development notes
+
+- [app.py](app.py) contains the endpoints and retrieval logic. [index.html](index.html) renders the chat. Explore the [API docs](http://127.0.0.1:8000/docs) while the offline server runs.
+- [test_app.py](test_app.py) tests an empty index, repeat uploads, retrieval and unrelated queries without AWS. The live check in [start_bedrock.py](start_bedrock.py) runs separately.
+- Keep the server on loopback. This single-user demo has no authentication, OCR or conversational memory. Use trusted files only.
+- Plaintext and vectors persist in `.data/`. Changed documents create new versions. Set `INDEX_PATH` to a fresh directory to start a separate index.
