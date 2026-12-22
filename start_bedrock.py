@@ -1,0 +1,38 @@
+"""Run the Atlas smoke test before serving Bedrock Q&A on loopback."""
+import os
+from pathlib import Path
+
+import boto3
+import uvicorn
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi.testclient import TestClient
+
+
+def main():
+    os.environ.setdefault("AWS_PROFILE", "knowledgeforge")
+    os.environ.setdefault("AWS_REGION", "us-east-1")
+    os.environ.setdefault("BEDROCK_MODEL_ID", "us.amazon.nova-lite-v1:0")
+    arn = boto3.client("sts", region_name=os.environ["AWS_REGION"]).get_caller_identity()["Arn"]
+    if not arn.endswith(":user/knowledgeforge-dev"):
+        raise SystemExit("Expected the knowledgeforge-dev IAM user. Check AWS_PROFILE and credentials.")
+    from app import app
+    sample = Path(__file__).with_name("atlas.md").read_bytes()
+    with TestClient(app) as client:
+        client.post("/upload", files={"file": ("atlas.md", sample)}).raise_for_status()
+        reply = client.post("/chat", json={"question": "When does Atlas deploy?"})
+        reply.raise_for_status()
+        data = reply.json()
+        print(data["answer"])
+        if "thursday" not in data["answer"].lower() or not any(
+            s["file"] == "atlas.md" and f"[{i}]" in data["answer"]
+            for i, s in enumerate(data["sources"], 1)
+        ):
+            raise SystemExit("Atlas check failed. Expected Thursday and an Atlas citation.")
+    uvicorn.run(app, host="127.0.0.1", port=8001)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BotoCoreError, ClientError) as error:
+        raise SystemExit(str(error)) from None

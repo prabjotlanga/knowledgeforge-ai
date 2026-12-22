@@ -31,3 +31,7 @@ Reload and re-index atlas.md in the separate Bedrock collection. Ask the same qu
 PDF pages or UTF-8 text → 1,000-character windows with 150-character overlap → embeddings → local Chroma → four nearest chunks → Converse → citation ID validation. IDs are checked for range only. Verify factual support manually.
 
 Use trusted sample documents only. Bedrock receives document chunks, questions and retrieved text. Local plaintext and vectors persist in .data. Changed files add versions. Set INDEX_PATH to a fresh directory to start over. No authentication, OCR or conversational memory. Keep the server on loopback.
+
+## Guided Bedrock launch for the development IAM user
+
+If the browser callback fails, use `aws login --profile knowledgeforge --region us-east-1 --remote` and enter the code only in Terminal. Once signed in as knowledgeforge-dev, run `uv run python start_bedrock.py`. This invokes paid models using the sample, checks for Thursday and an Atlas citation, and starts http://127.0.0.1:8001 on success. The offline app can stay on port 8000.
