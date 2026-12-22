@@ -6,7 +6,7 @@ Ask questions about PDFs, Markdown and text files. Expand a citation to check th
 
 ## V1 architecture
 
-The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and searches by keyword overlap. Only a question and its matching passages go to the model. AWS credentials stay on the server.
+The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and combines local MiniLM embeddings with keyword matching. The model receives the question, retrieved passages and their filenames. AWS credentials stay on the server.
 
 ![KnowledgeForge architecture showing FastAPI and ChromaDB on the Mac, with IAM-authorized calls to Amazon Bedrock Mantle in Oregon](docs/architecture.svg)
 
@@ -23,11 +23,11 @@ sequenceDiagram
     participant DB as Local ChromaDB
     participant M as Bedrock Mantle
     UI->>API: Upload atlas.md
-    API->>API: Split text and hash words
+    API->>API: Split text and encode with MiniLM and word hashes
     API->>DB: Store passages, vectors and page references
     API-->>UI: Show indexed files
     UI->>API: Who approves a rollback?
-    API->>DB: Search with a hashed question
+    API->>DB: Rank passages within selected files or the full index
     DB-->>API: Return up to four matching passages
     alt Matching evidence
         API->>M: Sign and send question and numbered passages
@@ -52,7 +52,7 @@ uv sync --locked --python 3.13
 uv run python -m pytest -q
 ```
 
-The tests mock cloud calls. They require no AWS credentials. If you already have the repository, start in its root and skip the first two commands.
+The first run downloads Chroma’s MiniLM model (about 80 MB) into the local cache. The tests mock cloud calls. They require no AWS credentials. If you already have the repository, start in its root and skip the first two commands.
 
 ### 2. Configure AWS access
 
@@ -96,6 +96,20 @@ Open [KnowledgeForge](http://127.0.0.1:8001) and check for **Mantle · GPT-OSS 2
 
 For an existing authorized role or a differently named user, set the same region and model with your own profile, verify the identity, then run `uv run uvicorn app:app --host 127.0.0.1 --port 8001`. This skips the launcher check. Upload `atlas.md` manually.
 
+## Search and mention documents
+
+Type **@** or click **@** beside the question field. Filter the list by filename and choose with a click or the arrow keys and Enter. Repeat to include up to four files. Remove a selection with **×**. Selections apply to one question.
+
+For example, upload `atlas.md` and ask `@atlas.md Who authorizes a reversal?`. For a comparison, select two documents before asking what changed. Selecting a filename includes every indexed revision with that name.
+
+The browser sends the selected names separately from the question. API clients can send the same JSON to `POST /chat`.
+
+```json
+{"question": "Who approves a rollback?", "documents": ["atlas.md"]}
+```
+
+With no selection, the app searches the active collection. A missing selection yields HTTP 404 and never falls back to other files. Each selected file gets one passage before the remaining slots are filled by relevance. Explicit selections can include weak matches, so check the cited excerpts.
+
 ## Remove documents
 
 Open **Documents** in the sidebar, or use the menu on a small screen. Click the trash icon beside a filename and confirm **Remove** to delete all its indexed versions. **Clear all** removes every indexed document in the active mode after confirmation. Cancel or press Escape to keep them.
@@ -109,7 +123,7 @@ The API supports `DELETE /documents/{filename}` and `DELETE /documents?confirm=t
 | Symptom | What to check |
 |---|---|
 | Login expired or wrong identity | Repeat browser login with the intended profile and verify the STS ARN. |
-| HTTP 401 | Check the account’s access to GPT-OSS in Oregon. A model listing alone does not confirm inference access. |
+| HTTP 401 | The knowledgeforge profile tries one CLI session refresh and repeats the request only if STS confirms knowledgeforge-dev. If needed, repeat browser login and verify model access. |
 | HTTP 403 | Check the project ARN, region, model condition and `bedrock-mantle:CreateInference`. |
 | HTTP 429 | Check the account’s Mantle quotas and retry later. |
 | No matching passages | Upload a document in the active mode and use words from its text. Queries without matches stay local. |
@@ -128,7 +142,7 @@ uv run uvicorn app:app --host 127.0.0.1 --port 8000
 
 Open [the chat](http://127.0.0.1:8000), index [atlas.md](atlas.md), and ask **When does Atlas deploy?** The matching passage says Thursdays. Ask who approves a rollback to find the release captain.
 
-Offline mode ranks passages by hashed word overlap. It runs entirely on your machine and displays excerpts without generating an answer.
+Offline mode uses the same local semantic search as Mantle. It runs entirely on your machine and displays excerpts without generating an answer.
 
 ## Run with Amazon Bedrock Runtime (Titan and Nova)
 
@@ -167,8 +181,9 @@ Uploads add embedding costs separately. The API calculates in integer nanodollar
 
 1. FastAPI accepts a UTF-8 text or Markdown file or a PDF with selectable text. Uploads are limited to 2 MB and 40 chunks.
 2. Each page becomes 1,000-character passages with 150 characters of overlap. The filename and page number travel with each passage.
-3. Chroma stores the vectors locally. Offline search, Mantle and Titan each use separate collections. Re-index files when switching modes.
-4. The chat endpoint retrieves up to four passages. In the Bedrock Runtime configuration, Nova receives the question and these passages. The app checks that citation numbers refer to retrieved passages. Readers still need to verify that the cited text supports each claim.
+3. In Mantle and offline modes, Chroma’s all-MiniLM-L6-v2 encoder runs locally. Each vector combines 384 semantic dimensions and 640 hashed-word dimensions, weighted 85% and 15% by squared norm. The unfiltered search uses a 0.32 similarity cutoff. Startup updates legacy word-only vectors in place, preserving chunk IDs, text and page numbers.
+4. Chroma stores the vectors locally. Offline search, Mantle and Titan each use separate collections. Re-index files when switching modes.
+5. The chat endpoint retrieves up to four passages. In the Bedrock Runtime configuration, Nova receives the question and these passages. The app checks that citation numbers refer to retrieved passages. Readers still need to verify that the cited text supports each claim.
 
 ## Development notes
 

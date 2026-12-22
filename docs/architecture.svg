@@ -22,10 +22,10 @@
 <ellipse cx="92" cy="453" rx="23" ry="8"/><path d="M69 453v34c0 11 46 11 46 0v-34M69 470c0 11 46 11 46 0"/>
 </g>
 <text x="142" y="122" class="head">Browser</text><text x="142" y="150">Chat, citations and token usage</text>
-<text x="142" y="274" class="head">FastAPI</text><text x="142" y="303">Chunk files and rank matches</text><text x="142" y="329">Check citation numbers</text>
-<text x="142" y="463" class="head">ChromaDB</text><text x="142" y="492">Text, hashed words and pages</text>
+<text x="142" y="274" class="head">FastAPI</text><text x="142" y="303">MiniLM and keyword search</text><text x="142" y="329">Check citation numbers</text>
+<text x="142" y="463" class="head">ChromaDB</text><text x="142" y="492">Hybrid vectors and passages</text>
 <path class="edge" marker-start="url(#end)" d="M92 179V233"/><text x="142" y="212">Upload or ask a question</text>
-<path class="edge" marker-start="url(#end)" d="M92 359V417"/><text x="142" y="394">Index and retrieve passages</text>
+<path class="edge" marker-start="url(#end)" d="M92 359V417"/><text x="142" y="394">Filter by @file and rank</text>
 <rect class="box" x="737" y="82" width="342" height="92" rx="12"/>
 <g transform="translate(755 101) scale(0.68)"><g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
         <g fill="#DD344C">

@@ -1,6 +1,7 @@
 """Signed Bedrock Mantle requests using the current AWS credential provider."""
 import json
 import os
+import subprocess
 
 import boto3
 import httpx
@@ -28,17 +29,23 @@ def generate(question, evidence, meter):
         ],
         "max_completion_tokens": 512,
     }
-    request = AWSRequest(method="POST", url=url, data=json.dumps(payload).encode(),
-                         headers={"Content-Type": "application/json"})
-    credentials = boto3.Session().get_credentials()
-    if credentials is None:
-        raise HTTPException(503, "Sign in using the knowledgeforge AWS profile.")
-    SigV4Auth(credentials.get_frozen_credentials(), "bedrock-mantle", region).add_auth(request)
+    def send():
+        request = AWSRequest(method="POST", url=url, data=json.dumps(payload).encode(),
+                             headers={"Content-Type": "application/json"})
+        credentials = boto3.Session().get_credentials()
+        if credentials is None:
+            raise HTTPException(503, "Sign in using the knowledgeforge AWS profile.")
+        SigV4Auth(credentials.get_frozen_credentials(), "bedrock-mantle", region).add_auth(request)
+        return httpx.post(url, headers=dict(request.headers), content=request.data, timeout=60)
+
     try:
-        response = httpx.post(url, headers=dict(request.headers), content=request.data, timeout=60)
+        response = send()
+        if (response.status_code == 401 and os.getenv("AWS_PROFILE") == "knowledgeforge"
+                and refresh_login(region)):
+            response = send()
         if response.is_error:
             message = {
-                401: "Mantle rejected account or model access.",
+                401: "Check your AWS session with aws sts get-caller-identity --profile knowledgeforge. If expired, sign in again. Otherwise check model access.",
                 403: "Check the Mantle CreateInference permission for GPT-OSS 20B.",
                 429: "Mantle throttled this request. Check the applied quota.",
             }.get(response.status_code, "Mantle request failed.")
@@ -52,3 +59,15 @@ def generate(question, evidence, meter):
     except (httpx.HTTPError, ValueError, IndexError, KeyError, TypeError) as exc:
         meter.complete = False
         raise HTTPException(502, "Could not read Mantle response.") from exc
+
+
+def refresh_login(region):
+    """Let the CLI renew cached browser credentials once, without interactive login."""
+    try:
+        result = subprocess.run(
+            ["aws", "sts", "get-caller-identity", "--profile", "knowledgeforge",
+             "--region", region, "--query", "Arn", "--output", "text", "--no-cli-pager"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and result.stdout.strip().endswith(":user/knowledgeforge-dev")

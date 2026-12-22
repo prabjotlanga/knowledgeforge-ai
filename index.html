@@ -60,6 +60,14 @@ dialog{width:min(420px,90vw);border:0;border-radius:18px;padding:24px;color:#242
 dialog::backdrop{background:#12122599}dialog h2{font-size:20px;margin:0 0 9px;overflow-wrap:anywhere}
 dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-end;margin-top:24px}
 #confirm{background:#b32242}#cancel{padding:8px}
+#composer{position:relative}
+#picker{position:absolute;bottom:calc(100% + 8px);left:0;right:0;z-index:1;max-height:min(240px,35vh);overflow:auto;background:white;border:1px solid #dad7ea;border-radius:15px;padding:6px;box-shadow:0 8px 32px #25184e18}
+#picker button{width:100%;justify-content:flex-start;padding:10px;border-radius:10px;text-align:left;overflow-wrap:anywhere}
+#picker button[aria-selected=true],#picker button:hover{background:#eeeaff;color:#543bbd}
+#picker p{padding:10px}
+#mention{color:#694ddb;font-size:21px}
+#chips{display:flex;gap:6px;flex-wrap:wrap;max-height:96px;overflow:auto}
+#chips button{background:#ede8ff;color:#5035ad;padding:5px 10px;border-radius:10px;overflow-wrap:anywhere;max-width:100%;font-size:13px;margin-bottom:6px}
 </style></head>
 <body>
 <dialog id="removeDialog" aria-labelledby="removeTitle" aria-describedby="removeInfo">
@@ -97,7 +105,9 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 </section>
 <div id="log" aria-live="polite"></div></div>
 <footer><div id="note" role="status"></div>
-<form id="chat"><button type="button" id="attach" data-icon="clip" aria-label="Upload document"></button><textarea id="question" aria-label="Question" maxlength="1500" rows="1" placeholder="Ask a question about your documents…" required></textarea><button class="primary" id="send" data-icon="arrow" aria-label="Send question"></button></form>
+<div id="composer"><div id="picker" role="listbox" aria-label="Indexed documents" hidden></div>
+<div id="chips"></div>
+<form id="chat"><button id="mention" type="button" aria-label="Mention document" title="Mention a document">@</button><button type="button" id="attach" data-icon="clip" aria-label="Upload document"></button><textarea id="question" aria-label="Question" maxlength="1500" rows="1" aria-autocomplete="list" aria-controls="picker" aria-expanded="false" placeholder="Ask a question or type @ to select files…" required></textarea><button class="primary" id="send" data-icon="arrow" aria-label="Send question"></button></form></div>
 <small id="privacy"></small></footer>
 </main>
 <script>
@@ -136,10 +146,13 @@ function meter(u){
 }
 meter()
 function render(s){
+ filenames=s.files
+ selected=selected.filter(f=>filenames.includes(f))
+ chips();hidePicker()
  cloud=!!s.model
  $('mode').textContent=s.model==='openai.gpt-oss-20b'?'Mantle · GPT-OSS 20B':cloud?'Bedrock':'Offline search'
  $('mode').title=s.mode
- $('privacy').textContent=s.model==='openai.gpt-oss-20b'?'Local keyword search · Questions and matching passages go to AWS Mantle':cloud?'AWS receives document text and questions. Check answers against the sources.':'Local search only · No AWS charges'
+ $('privacy').textContent=s.model==='openai.gpt-oss-20b'?'Local semantic search · Questions, passages and filenames go to AWS Mantle':cloud?'AWS receives document text and questions. Check answers against the sources.':'Local search only · No AWS charges'
  $('count').textContent=s.files.length
  $('files').replaceChildren()
  $('clear').hidden=!s.files.length
@@ -192,7 +205,7 @@ $('scroll').onclick=dismiss
 function bottom(){$('scroll').scrollTop=$('scroll').scrollHeight}
 function lock(value,msg=''){
  busy=value;$('note').textContent=msg
- for(const button of document.querySelectorAll('.remove,#clear'))button.disabled=value
+ for(const button of document.querySelectorAll('.remove,#clear,#mention,#chips button'))button.disabled=value
  for(const id of ['question','attach','upload','send','new'])$(id).disabled=value
 }
 async function request(path,options){
@@ -219,20 +232,105 @@ $('file').onchange=e=>upload(e.target.files[0])
 $('upload').ondragover=e=>{e.preventDefault();$('upload').classList.add('drag')}
 $('upload').ondragleave=()=>$('upload').classList.remove('drag')
 $('upload').ondrop=e=>{e.preventDefault();$('upload').ondragleave();upload(e.dataTransfer.files[0])}
-const q=$('question')
-q.oninput=()=>{q.style.height='auto';q.style.height=q.scrollHeight+'px'}
+const q=$('question'), picker=$('picker')
+let filenames=[],selected=[],matches=[],active=0,mention=null
+function hidePicker(){
+ picker.hidden=true;mention=null
+ q.setAttribute('aria-expanded','false')
+ q.removeAttribute('aria-activedescendant')
+}
+function chips(){
+ $('chips').replaceChildren()
+ for(const name of selected){
+  const b=add($('chips'),'button','@'+name+'  ×')
+  b.setAttribute('aria-label','Unselect '+name)
+  b.disabled=busy
+  b.onclick=()=>{selected=selected.filter(x=>x!==name);chips();q.focus()}
+ }
+}
+function token(){
+ const before=q.value.slice(0,q.selectionStart)
+ const match=before.match(/(?:^|\s)@([^@\n]*)$/)
+ return match?{start:before.length-match[1].length-1,end:before.length,query:match[1]}:null
+}
+function selectFile(name){
+ if(!mention||busy||selected.length>=4)return
+ if(!selected.includes(name))selected.push(name)
+ q.setRangeText('',mention.start,mention.end,'end')
+ chips();hidePicker();q.focus();resize()
+}
+function highlight(){
+ for(const [i,b] of [...picker.children].entries())b.setAttribute('aria-selected',i===active)
+ if(matches.length){
+  q.setAttribute('aria-activedescendant','doc-'+active)
+  picker.children[active].scrollIntoView({block:'nearest'})
+ }
+}
+function suggest(){
+ hidePicker()
+ mention=token()
+ if(!mention||busy)return
+ active=0
+ matches=selected.length===4?[]:filenames.filter(f=>!selected.includes(f)&&f.toLowerCase().includes(mention.query.toLowerCase()))
+ picker.replaceChildren()
+ matches.forEach((f,i)=>{
+  const b=add(picker,'button',f)
+  b.type='button';b.id='doc-'+i;b.setAttribute('role','option');b.tabIndex=-1
+  b.prepend(icon('file'));b.onmousedown=e=>e.preventDefault();b.onclick=()=>selectFile(f)
+ })
+ if(!matches.length)add(picker,'p',selected.length===4?'Select up to four files.':filenames.length?'No matching documents':'Upload a document first.')
+ picker.hidden=false;q.setAttribute('aria-expanded','true');highlight()
+}
+function resize(){q.style.height='auto';q.style.height=q.scrollHeight+'px'}
+q.oninput=()=>{resize();suggest()}
+q.onclick=suggest
+$('mention').onclick=()=>{
+ q.focus()
+ const space=/\S$/.test(q.value.slice(0,q.selectionStart))?' ':''
+ q.setRangeText(space+'@',q.selectionStart,q.selectionEnd,'end');suggest()
+}
+document.addEventListener('pointerdown',e=>{if(!picker.contains(e.target)&&e.target!==q)hidePicker()})
+q.onkeydown=e=>{
+ if(e.isComposing)return
+ if(!picker.hidden){
+  if(e.key==='Escape'){e.preventDefault();hidePicker();return}
+  if(matches.length&&['ArrowDown','ArrowUp'].includes(e.key)){
+   e.preventDefault();active=(active+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length;highlight();return
+  }
+  if(matches.length&&(e.key==='Tab'||(e.key==='Enter'&&!e.shiftKey))){
+   e.preventDefault();selectFile(matches[active]);return
+  }
+ }
+ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask(q.value)}
+}
 $('new').onclick=()=>{
- dismiss();$('log').replaceChildren();$('intro').hidden=false;q.value='';q.oninput();lock(false);q.focus()
+ selected=[];chips();hidePicker();dismiss();$('log').replaceChildren();$('intro').hidden=false;q.value='';q.oninput();lock(false);q.focus()
 }
 async function ask(text){
+ if(busy)return
+ const docs=[...selected]
+ // Accept pasted @filenames too, including spaces and overlapping names.
+ const sorted=[...filenames].sort((a,b)=>b.length-a.length)
+ while(/(?:^|\s)@/.test(text)){
+  const at=text.search(/(?:^|\s)@/)+(text.startsWith('@')?0:1)
+  const rest=text.slice(at+1)
+  const file=sorted.find(f=>rest.startsWith(f)&&(!rest[f.length]||/\s/.test(rest[f.length])))
+  if(!file||(!docs.includes(file)&&docs.length>=4)){
+   $('note').textContent='Choose up to four documents from the @ list or remove the unfinished mention.'
+   q.focus();return
+  }
+  if(!docs.includes(file))docs.push(file)
+  text=text.slice(0,at)+rest.slice(file.length)
+ }
  text=text.trim()
- if(!text||busy)return
+ if(!text){$('note').textContent='Add a question about the selected documents.';return}
+ hidePicker();selected=[];chips()
  $('intro').hidden=true
- add($('log'),'article',text,'ask')
+ add($('log'),'article',[...docs.map(f=>'@'+f),text].join('\n'),'ask')
  q.value='';q.oninput();lock(true,cloud?'Searching and generating…':'Searching documents…');bottom()
  const box=add($('log'),'article','')
  try{
-  const [data,u]=await request('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:text})})
+  const [data,u]=await request('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:text,documents:docs})})
   add(box,'b',cloud?'KnowledgeForge':'Local search')
   add(box,'div',data.answer,'reply')
   data.sources.forEach((s,i)=>{
@@ -241,11 +339,11 @@ async function ask(text){
    add(d,'div',s.excerpt);d.open=!cloud
   })
   add(box,'small',stats(u))
- }catch(e){add(box,'div',e.message);q.value=text;q.oninput()}
+ }catch(e){add(box,'div',e.message);selected=docs;chips();q.value=text;q.oninput()}
  lock(false);bottom();q.focus()
 }
 $('chat').onsubmit=e=>{e.preventDefault();ask(q.value)}
-q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask(q.value)}}
+
 lock(true)
 request('/status').then(([s])=>{render(s);lock(false)}).catch(()=>lock(true,'Cannot reach the server. Restart FastAPI and reload.'))
 </script></body></html>

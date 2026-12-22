@@ -10,5 +10,6 @@ dependencies = [
     "pypdf>=7.4.2",
     "pytest>=9.2.0",
     "python-multipart>=0.0.37",
+    "tokenizers==0.22.2",
     "uvicorn>=0.58.0",
 ]

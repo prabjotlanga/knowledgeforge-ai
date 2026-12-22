@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+from functools import lru_cache
 import hashlib
 import io
 import json
@@ -8,6 +10,7 @@ from pathlib import Path
 import mantle
 import boto3
 import chromadb
+from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
 from fastapi import FastAPI, HTTPException, UploadFile, Request
 from fastapi.responses import JSONResponse
 from botocore.exceptions import BotoCoreError, ClientError
@@ -15,7 +18,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app):
+    if not model or use_mantle:
+        migrate_local_vectors(index)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 model = os.getenv("BEDROCK_MODEL_ID")
 use_mantle = model == mantle.MODEL
 collection = "mantle_local_words" if use_mantle else ("titan_v2" if model else "offline_demo")
@@ -77,11 +87,41 @@ def embed(text, meter):
         data = json.load(result["body"])
         meter.add("embedding", data.get("inputTextTokenCount"))
         return data["embedding"]
-    vector = [0.0] * 1024
-    for word in re.findall(r"\w{4,}", text.lower()):
-        vector[int(hashlib.sha256(word.encode()).hexdigest(), 16) % 1024] += 1
-    norm = sum(x*x for x in vector)**0.5 or 1
-    return [x/norm for x in vector]
+    return local_vectors([text])[0]
+
+
+@lru_cache(maxsize=1)
+def encoder():
+    return ONNXMiniLM_L6_V2()
+
+
+def local_vectors(texts):
+    # Preserve the existing Chroma width. Squared L2 ranks unit vectors
+    # by 85% semantic cosine similarity and 15% hashed word similarity.
+    dense = encoder()(texts)
+    vectors = []
+    for text, semantic in zip(texts, dense):
+        words = [0.0] * 640
+        for word in re.findall(r"\w+", text.casefold()):
+            words[int(hashlib.sha256(word.encode()).hexdigest(), 16) % len(words)] += 1
+        norm = sum(x*x for x in words)**0.5 or 1
+        vectors.append((semantic * 0.85**0.5).tolist() + [x * 0.15**0.5 / norm for x in words])
+    return vectors
+
+
+VECTOR_VERSION = "minilm-hybrid-v1"
+
+
+def migrate_local_vectors(store):
+    # Unmarked chunks came from the legacy word-only index. Keep IDs,
+    # text and page references, and resume safely after interruption.
+    snapshot = store.get(include=["metadatas"])
+    pending = [key for key, meta in zip(snapshot["ids"], snapshot["metadatas"])
+               if meta.get("encoder") != VECTOR_VERSION]
+    for start in range(0, len(pending), 32):
+        batch = store.get(ids=pending[start:start+32], include=["documents", "metadatas"])
+        store.update(ids=batch["ids"], embeddings=local_vectors(batch["documents"]),
+                     metadatas=[dict(m, encoder=VECTOR_VERSION) for m in batch["metadatas"]])
 
 
 @app.get("/")
@@ -138,12 +178,15 @@ def upload(file: UploadFile, request: Request):
     key = hashlib.sha256(name.encode()+raw).hexdigest()
     docs = [text for _, text in chunks]
     index.upsert(ids=[f"{key}-{i}" for i in range(len(docs))], documents=docs,
-                 embeddings=[embed(text, request.state.meter) for text in docs],
-                 metadatas=[{"file": name, "page": page} for page, _ in chunks])
+                 embeddings=(local_vectors(docs) if not model or use_mantle else
+                             [embed(text, request.state.meter) for text in docs]),
+                 metadatas=[{"file": name, "page": page,
+                             "encoder": VECTOR_VERSION if not model or use_mantle else "titan"} for page, _ in chunks])
     return status()
 
 
 class Question(BaseModel):
+    documents: list[str] = Field(default_factory=list, max_length=4)
     question: str = Field(min_length=1, max_length=1500)
 
 
@@ -151,12 +194,26 @@ class Question(BaseModel):
 def chat(body: Question, request: Request):
     if not index.count():
         raise HTTPException(400, "Upload a document first.")
-    hits = index.query(query_embeddings=[embed(body.question, request.state.meter)], n_results=min(4,index.count()))
-    sources = [dict(meta, excerpt=text) for meta,text,d in zip(
-        hits["metadatas"][0], hits["documents"][0], hits["distances"][0]) if (model and not use_mantle) or d < 1.999]
+    names = list(dict.fromkeys(body.documents))
+    if names and not set(names).issubset(status()["files"]):
+        raise HTTPException(404, "A selected document is missing. Refresh and select it again.")
+    vector = embed(body.question, request.state.meter)
+    # Reserve one position per mention before filling remaining slots by distance.
+    groups = []
+    for name in names or [None]:
+        hits = index.query(query_embeddings=[vector], n_results=min(4, index.count()),
+                           where={"file": name} if name else None)
+        group = [(d, dict(meta, excerpt=text)) for meta, text, d in zip(
+            hits["metadatas"][0], hits["documents"][0], hits["distances"][0])
+            if name or (model and not use_mantle) or d <= 1.36]
+        if group:
+            groups.append(group)
+    ranked = [g[0] for g in groups]
+    ranked.extend(sorted([pair for g in groups for pair in g[1:]], key=lambda pair: pair[0]))
+    sources = [source for _, source in ranked[:4]]
     answer = "Matching passages" if sources else "No matching passages."
     if model and sources:
-        context = [{"id": i, "text": s["excerpt"]} for i,s in enumerate(sources,1)]
+        context = [{"id": i, "file": s["file"], "text": s["excerpt"]} for i,s in enumerate(sources,1)]
         if use_mantle:
             answer = mantle.generate(body.question, context, request.state.meter)
         else:

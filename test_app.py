@@ -74,8 +74,22 @@ def test_mantle_local_search(client, monkeypatch):
     assert res.json()["answer"] == "Thursday [1]"
     assert usage(res) == dict(input=64, output=5, embedding=0, complete=True, nanoUSD=None)
     assert post.call_args.args[0].endswith(".api.aws/v1/chat/completions")
-    post.return_value = app.mantle.httpx.Response(401)
+    monkeypatch.setenv("AWS_PROFILE", "knowledgeforge")
+    refresh = Mock(return_value=Mock(returncode=0, stdout="arn:aws:iam::123456789012:user/knowledgeforge-dev"))
+    monkeypatch.setattr(app.mantle.subprocess, "run", refresh)
+    denied = app.mantle.httpx.Response(401)
+    post.side_effect = [denied, post.return_value]
+    assert client.post("/chat",json={"question":"Atlas"}).status_code == 200
+    refresh.assert_called_once()
+    post.side_effect = None
+    post.return_value = denied
+    post.reset_mock()
     assert client.post("/chat",json={"question":"Atlas"}).status_code == 502
+    assert post.call_count == 2
+    refresh.return_value.stdout = "arn:aws:iam::123456789012:root"
+    post.reset_mock()
+    assert client.post("/chat",json={"question":"Atlas"}).status_code == 502
+    assert post.call_count == 1
 
 
 def test_document_removal(client):
@@ -113,3 +127,38 @@ def test_launcher_keeps_cleared_index_empty(client, monkeypatch):
     monkeypatch.setattr(launcher.uvicorn, "run", Mock())
     launcher.main()
     assert app.index is persistent and persistent.count() == 0
+
+
+def test_semantics_and_document_scope(client, monkeypatch):
+    import app
+    for name, text in [("garage rules.md", "Automobiles belong in the underground garage."),
+                       ("receipt.md", "Parking a car costs twenty dollars."),
+                       ("garden.md", "Plant tulips during autumn.")]:
+        client.post("/upload", files={"file": (name, text.encode())}).raise_for_status()
+    question = "Where can I park my car?"
+    def ask(names):
+        return client.post("/chat", json={"question": question, "documents": names})
+    assert "garage rules.md" in {s["file"] for s in ask([]).json()["sources"]}
+    monkeypatch.setattr(app, "model", app.mantle.MODEL)
+    monkeypatch.setattr(app, "use_mantle", True)
+    generate = Mock(return_value="Garage [1]")
+    monkeypatch.setattr(app.mantle, "generate", generate)
+    assert ask(["missing.md"]).status_code == 404
+    assert ask(["garden.md"]*5).status_code == 422
+    generate.assert_not_called()
+    for names in [["garage rules.md"], ["garden.md", "garage rules.md"]]:
+        result = ask(names).json()
+        assert {s["file"] for s in result["sources"]} == set(names)
+        assert {s["file"] for s in generate.call_args.args[1]} == set(names)
+
+
+def test_migrate_legacy_index(client):
+    import app
+    app.index.upsert(ids=["old"], embeddings=[[0.0]*1024],
+                     documents=["Automobiles belong in the underground garage."],
+                     metadatas=[{"file":"old.md","page":3}])
+    app.migrate_local_vectors(app.index)
+    app.migrate_local_vectors(app.index)
+    result = client.post("/chat", json={"question":"Where can I park my car?"})
+    assert result.json()["sources"][0]["page"] == 3
+    assert app.index.get()["ids"] == ["old"]
