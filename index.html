@@ -1,0 +1,35 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>KnowledgeForge</title>
+<style>
+body{max-width:740px;margin:8vh auto;padding:0 5%;background:#f4f6f3;color:#173834;font:16px/1.6 system-ui}
+h1{letter-spacing:-2px;font-size:40px;margin:0}small{color:#38665c}
+form,article{background:white;border:1px solid #d5e2dd;border-radius:16px;padding:18px;margin:18px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+form{display:flex;gap:10px;align-items:center;white-space:normal}input{flex:1;min-width:0;font:inherit;border:0}
+button{background:#145949;color:white;border:0;padding:12px 16px;border-radius:10px;font-weight:bold;cursor:pointer}
+details{margin-top:14px;color:#435e58}summary{cursor:pointer;font-weight:600}
+</style>
+<small>DOCUMENT SEARCH / V1</small><h1>KnowledgeForge</h1>
+<div id="state"></div>
+<p>Choose a PDF, Markdown or text file. In Bedrock mode, AWS receives document text and questions.</p>
+<form id="upload"><input aria-label="Document" type=file name=file accept=".md,.txt,.pdf" required><button>Index file</button></form>
+<section id="log" aria-live="polite"></section>
+<form id="chat"><input aria-label="Question" placeholder="When does Atlas deploy?" required maxlength=1500><button>Ask →</button></form>
+<script>
+const find=id=>document.getElementById(id)
+async function refresh(){let s=await (await fetch('/status')).json();find('state').textContent=s.mode+' · '+s.chunks+' chunks'}
+refresh()
+for(let form of document.forms) form.onsubmit=async e=>{
+ e.preventDefault()
+ let q=form.elements[0].value, box=document.createElement('article')
+ find('log').append(box);box.textContent='Working…';form.elements[1].disabled=true
+ try{
+ let r=await fetch('/'+form.id,{method:'POST',... (form.id==='upload'?{body:new FormData(form)}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})})})
+ if(r.status>=500) throw Error('Request failed. Check the server terminal and AWS access.')
+ let data=await r.json()
+ if(!r.ok)throw Error(data.detail)
+ box.textContent=data.answer?q+'\n\n'+data.answer:'Document indexed.'
+ data.sources?.forEach((s,i)=>{let d=document.createElement('details'),h=document.createElement('summary');h.textContent='['+(i+1)+'] '+s.file+' · p. '+s.page;d.append(h,s.excerpt);d.open=true;box.append(d)})
+ form.reset();await refresh()
+ }catch(err){box.textContent=err.message}finally{form.elements[1].disabled=false}
+}
+</script>
