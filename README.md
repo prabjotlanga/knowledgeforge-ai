@@ -2,6 +2,79 @@
 
 Ask questions about PDFs, Markdown and text files from a local browser. The Bedrock version retrieves passages with Titan embeddings and asks Amazon Nova Lite to answer with numbered citations. Expand a citation to check the original text and page.
 
+## V1 architecture
+
+The browser, API and vector store run on the same Mac. Only Bedrock mode sends text to AWS. The browser never needs AWS credentials.
+
+```mermaid
+flowchart TB
+  subgraph Local["Local machine"]
+    UI["Browser · document chat and usage meter"]
+    API["FastAPI · retrieval and citation checks"]
+    Hash["Offline word hashing"]
+    Store[("ChromaDB · vectors, text and page numbers")]
+    UI -->|File or question| API
+    API -->|Results and usage| UI
+    API <-->|Offline only| Hash
+    API <-->|Index or retrieve| Store
+  end
+  subgraph AWS["Amazon Bedrock · optional"]
+    T["Titan Text Embeddings V2"]
+    N["Nova Lite"]
+  end
+  API -->|Chunks or question| T
+  T -->|Vector and token count| API
+  API -->|Question and retrieved passages| N
+  N -->|Answer and token counts| API
+```
+
+## From upload to answer
+
+This sequence shows a Bedrock session. Offline searches skip both model calls and return matching passages directly.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as Browser
+    participant API as FastAPI
+    participant DB as ChromaDB
+    participant T as Titan
+    participant N as Nova Lite
+    User->>UI: Upload atlas.md
+    UI->>API: POST /upload
+    API->>API: Extract pages and split into chunks
+    loop Each chunk
+        API->>T: Embed text
+        T-->>API: Vector and embedding tokens
+    end
+    API->>DB: Store vectors, passages and metadata
+    API-->>UI: Document list and upload usage
+    User->>UI: When does Atlas deploy?
+    UI->>API: POST /chat
+    API->>T: Embed question
+    T-->>API: Vector and embedding tokens
+    API->>DB: Search nearest vectors
+    DB-->>API: Up to four passages
+    API->>N: Question and numbered evidence
+    N-->>API: Answer and input/output counts
+    API->>API: Check citation IDs against passages
+    API-->>UI: Answer, sources and X-Usage header
+    UI-->>User: Show citations and update session totals
+```
+
+## Token usage and estimated cost
+
+The meter updates when each request finishes. It uses Titan's `inputTextTokenCount` and Nova's `usage.inputTokens` and `usage.outputTokens`. New chat clears messages while keeping usage. Reloading resets the tab's totals. The tracker excludes other tabs, startup checks and unrelated AWS activity.
+
+| Model usage | USD per million tokens | Example tokens | Estimated USD |
+|---|---:|---:|---:|
+| Nova Lite input | 0.06 | 2,000 | 0.000120 |
+| Nova Lite output | 0.24 | 500 | 0.000120 |
+| Titan V2 question embedding | 0.02 | 50 | 0.000001 |
+| **Example question** | | **2,550** | **0.000241** |
+
+Uploads add embedding costs separately. The API calculates in integer nanodollars. Missing counts or unsupported model pricing make the estimate unavailable. These example US on-demand rates are fixed in [app.py](app.py). Check [AWS pricing](https://aws.amazon.com/bedrock/pricing/) before relying on the estimate for budgeting.
+
 ## Try it without AWS
 
 With [uv](https://docs.astral.sh/uv/) installed, run these commands from the repository root on macOS.

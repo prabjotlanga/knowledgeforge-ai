@@ -7,7 +7,9 @@ from pathlib import Path
 
 import boto3
 import chromadb
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException, UploadFile, Request
+from fastapi.responses import JSONResponse
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
@@ -21,13 +23,57 @@ if model:
     runtime = boto3.client("bedrock-runtime", region_name=os.getenv("AWS_REGION", "us-east-1"))
 
 
-def embed(text):
+NOVA_IDS = {"us.amazon.nova-lite-v1:0", "amazon.nova-lite-v1:0"}
+
+
+class Meter:
+    def __init__(self):
+        self.tokens = {"input": 0, "output": 0, "embedding": 0}
+        self.complete = True
+
+    def add(self, kind, count):
+        if count is None:
+            self.complete = False
+        else:
+            self.tokens[kind] += count
+
+    def report(self):
+        # Integer nanodollars per token at standard US on-demand rates.
+        t = self.tokens
+        cost = 60*t["input"] + 240*t["output"] + 20*t["embedding"]
+        priced = self.complete and (not model or model in NOVA_IDS)
+        return {**t, "complete": self.complete, "nanoUSD": cost if priced else None}
+
+
+@app.middleware("http")
+async def meter_requests(request: Request, call_next):
+    request.state.meter = Meter()
+    response = await call_next(request)
+    response.headers["X-Usage"] = json.dumps(request.state.meter.report())
+    return response
+
+
+@app.exception_handler(BotoCoreError)
+@app.exception_handler(ClientError)
+async def bedrock_error(request: Request, exc):
+    request.state.meter.complete = False
+    code = exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__
+    if code == "ThrottlingException":
+        return JSONResponse({"detail": "Bedrock throttled this request. Retry later or check model quotas."}, status_code=502)
+    if isinstance(exc, ClientError) and "account is currently being verified" in str(exc):
+        return JSONResponse({"detail": "AWS account verification is pending. Try again later."}, status_code=502)
+    return JSONResponse({"detail": f"Bedrock request failed ({code}). Check AWS login and model access."}, status_code=502)
+
+
+def embed(text, meter):
     if model:
         result = runtime.invoke_model(
             modelId="amazon.titan-embed-text-v2:0",
             body=json.dumps({"inputText": text, "normalize": True}),
             contentType="application/json")
-        return json.load(result["body"])["embedding"]
+        data = json.load(result["body"])
+        meter.add("embedding", data.get("inputTextTokenCount"))
+        return data["embedding"]
     vector = [0.0] * 1024
     for word in re.findall(r"\w{4,}", text.lower()):
         vector[int(hashlib.sha256(word.encode()).hexdigest(), 16) % 1024] += 1
@@ -42,11 +88,13 @@ def home():
 
 @app.get("/status")
 def status():
-    return {"mode": model or "Offline · matching excerpts only", "chunks": index.count()}
+    metadata = index.get(include=["metadatas"])["metadatas"]
+    return {"mode": model or "Offline · matching excerpts only", "model": model,
+            "files": sorted({item["file"] for item in metadata}), "chunks": len(metadata)}
 
 
 @app.post("/upload")
-def upload(file: UploadFile):
+def upload(file: UploadFile, request: Request):
     name = Path(file.filename or "").name
     raw = file.file.read(2_000_001)
     if len(raw) > 2_000_000:
@@ -67,7 +115,7 @@ def upload(file: UploadFile):
     key = hashlib.sha256(name.encode()+raw).hexdigest()
     docs = [text for _, text in chunks]
     index.upsert(ids=[f"{key}-{i}" for i in range(len(docs))], documents=docs,
-                 embeddings=[embed(text) for text in docs],
+                 embeddings=[embed(text, request.state.meter) for text in docs],
                  metadatas=[{"file": name, "page": page} for page, _ in chunks])
     return status()
 
@@ -77,10 +125,10 @@ class Question(BaseModel):
 
 
 @app.post("/chat")
-def chat(body: Question):
+def chat(body: Question, request: Request):
     if not index.count():
         raise HTTPException(400, "Upload a document first.")
-    hits = index.query(query_embeddings=[embed(body.question)], n_results=min(4,index.count()))
+    hits = index.query(query_embeddings=[embed(body.question, request.state.meter)], n_results=min(4,index.count()))
     sources = [dict(meta, excerpt=text) for meta,text,d in zip(
         hits["metadatas"][0], hits["documents"][0], hits["distances"][0]) if model or d < 1.999]
     answer = "Matching passages" if sources else "No matching passages."
@@ -91,6 +139,9 @@ def chat(body: Question):
             messages=[{"role":"user","content":[{"text":json.dumps(
                 {"question": body.question, "evidence": context})}]}],
             inferenceConfig={"maxTokens":500})
+        usage = response.get("usage") or {}
+        for kind in ("input", "output"):
+            request.state.meter.add(kind, usage.get(kind + "Tokens"))
         answer = "".join(b.get("text","") for b in response["output"]["message"]["content"])
         ids = re.findall(r"\[(\d+)\]", answer)
         if not ids or any(not 1 <= int(i) <= len(sources) for i in ids):

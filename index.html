@@ -1,35 +1,205 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>KnowledgeForge</title>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KnowledgeForge · Document chat</title>
 <style>
-body{max-width:740px;margin:8vh auto;padding:0 5%;background:#f4f6f3;color:#173834;font:16px/1.6 system-ui}
-h1{letter-spacing:-2px;font-size:40px;margin:0}small{color:#38665c}
-form,article{background:white;border:1px solid #d5e2dd;border-radius:16px;padding:18px;margin:18px 0;overflow-wrap:anywhere;white-space:pre-wrap}
-form{display:flex;gap:10px;align-items:center;white-space:normal}input{flex:1;min-width:0;font:inherit;border:0}
-button{background:#145949;color:white;border:0;padding:12px 16px;border-radius:10px;font-weight:bold;cursor:pointer}
-details{margin-top:14px;color:#435e58}summary{cursor:pointer;font-weight:600}
-</style>
-<small>DOCUMENT SEARCH / V1</small><h1>KnowledgeForge</h1>
-<div id="state"></div>
-<p>Choose a PDF, Markdown or text file. In Bedrock mode, AWS receives document text and questions.</p>
-<form id="upload"><input aria-label="Document" type=file name=file accept=".md,.txt,.pdf" required><button>Index file</button></form>
-<section id="log" aria-live="polite"></section>
-<form id="chat"><input aria-label="Question" placeholder="When does Atlas deploy?" required maxlength=1500><button>Ask →</button></form>
+*{box-sizing:border-box}body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#222038;display:flex;height:100dvh;background:#fbfbfe}
+button,textarea{font:inherit;color:inherit}button{cursor:pointer;background:none;border:none;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:9px}
+button:disabled{opacity:.55;cursor:default}button:focus-visible,summary:focus-visible{outline:3px solid #a59afd}svg{flex:none}button svg,.doc svg{width:18px;height:18px}
+aside{width:288px;background:#19192d;color:#f9f9ff;padding:26px 21px;display:flex;flex-direction:column;flex:none;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.55px;font-weight:680}
+.primary{background:#7055ed;color:white;font-weight:600;border-radius:11px;padding:12px 16px;font-size:14px}
+.primary:hover,#send:hover{background:#573cca}
+#new{margin:29px 0 34px}
+.label,.row,.doc,header,.total{display:flex;align-items:center;justify-content:space-between}
+.label{color:#b0afc8;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:1.5px}
+#count{background:#32324a;border-radius:6px;padding:1px 7px;letter-spacing:0}
+#files{margin:14px 0;max-height:24vh;overflow:auto;flex:none}
+.doc{gap:10px;justify-content:flex-start;font-size:14px;padding:6px 2px;color:#ebeafa;overflow-wrap:anywhere}
+.doc svg{color:#b8aaff}
+#upload{border:1px dashed #5c5c78;padding:11px;border-radius:10px;color:#e2e0f8;font-size:14px;width:100%}
+#upload:hover,#upload.drag{background:#343154;border-color:#b9adff}
+.hint{font-size:12px;color:#aaaac1;margin:8px 0 22px;text-align:center}
+.meter{margin-top:auto;background:#24243c;border:1px solid #383850;border-radius:16px;padding:17px;font-variant-numeric:tabular-nums}
+.meter b{font-size:14px}.row{font-size:13px;color:#c5c5da;margin:8px 0}
+.row span:last-child{color:white}.total{margin:14px 0 10px;font-size:13px;color:#cccbe0}.total strong{font-size:25px;letter-spacing:-1px;color:white}
+.bar{height:6px;border-radius:8px;overflow:hidden;display:flex;background:#414159;margin-bottom:17px}
+.k:before{content:'';display:inline-block;width:8px;height:8px;background:var(--c);margin-right:8px;border-radius:3px}
+.cost{border-top:1px solid #40405b;padding-top:14px;margin-top:15px}.cost strong{font-size:16px;color:#c5bbff}
+summary{cursor:pointer;font-size:13px;font-weight:550}aside details{font-size:12px;color:#bcbbd3}aside summary{font-weight:400;font-size:12px}
+main{min-width:0;flex:1;display:flex;flex-direction:column}
+header{height:72px;padding:0 32px;border-bottom:1px solid #e7e6ef;background:white;flex:none;font-size:15px;font-weight:600}
+#mode{color:#56536b;font-size:12px;font-weight:500;background:#f5f5fa;padding:6px 11px;border-radius:20px;display:flex;align-items:center;gap:7px}
+#mode:before{content:'';width:7px;height:7px;border-radius:50%;background:#22a986}
+#scroll{flex:1;overflow:auto;display:flex;flex-direction:column}
+#intro{margin:auto;text-align:center;padding:30px 20px}
+.art{max-width:196px;width:40%;display:block;margin:auto}
+h1{font-size:clamp(26px,3vw,38px);letter-spacing:-1.4px;line-height:1.2;margin:12px 0}
+p{margin:0;color:#6a687f}#ideas{margin:26px auto 0;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#ideas button{background:white;border:1px solid #e0deed;border-radius:12px;padding:12px 15px;font-size:14px;box-shadow:0 2px 5px #29204e05}
+#ideas button:hover{border-color:#8b72ff;color:#583cca}#ideas svg{color:#7658eb}
+#log,footer{width:min(100% - 42px,780px);margin:0 auto}
+article{margin:26px 0;overflow-wrap:anywhere}
+.ask{margin-left:auto;background:#ece8ff;color:#332568;border-radius:17px 17px 4px 17px;width:fit-content;max-width:86%;padding:12px 17px;white-space:pre-wrap}
+.reply{white-space:pre-wrap;margin:10px 0}
+article details{background:white;border:1px solid #e1dfec;padding:13px 16px;border-radius:12px;margin:9px 0;font-size:14px}
+article summary{color:#5c46bf}article details div{margin-top:8px;white-space:pre-wrap}
+small{font-size:12px;color:#706f86}footer{padding:14px 0 20px;text-align:center}
+form{display:flex;align-items:center;padding:12px 14px;border:1px solid #dad7ea;background:white;border-radius:19px;box-shadow:0 6px 24px #3329570d;gap:12px;margin-bottom:10px}
+form:focus-within{border-color:#8775ea;box-shadow:0 0 0 3px #eeeaff}
+textarea{resize:none;flex:1;min-width:0;background:none;outline:none;border:0;padding:6px 0;max-height:140px}
+#attach{color:#736f89;padding:6px}#attach svg{width:21px;height:21px}
+#send{padding:11px;border-radius:12px}
+#menu,#close{display:none}#note{font-size:13px;color:#615784;overflow-wrap:anywhere;margin-bottom:8px}
+[hidden]{display:none!important}
+@media(max-width:820px){aside{display:none}aside.open{display:flex;position:fixed;inset:0 auto 0 0;z-index:2;box-shadow:0 0 0 100vw #15152b66}#menu,#close{display:flex;padding:6px}#close{margin-left:auto}header{padding:0 14px;height:60px;gap:8px}#mode{margin-left:auto}#log,footer{width:calc(100% - 26px)}#intro{padding:18px 12px}.art{max-height:100px}#ideas{margin-top:16px}footer{padding-bottom:10px}}
+</style></head>
+<body>
+<aside id="side">
+<div class="brand"><svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true"><path d="M1 23 17 14 33 23 17 33Z" fill="#7359ff"/><path d="M1 16 17 7 33 16 17 26Z" fill="#a999ff"/><path d="M1 9 17 0 33 9 17 19Z" fill="#e2ddff"/></svg>KnowledgeForge<button id="close" aria-label="Close menu">×</button></div>
+<button class="primary" id="new" data-icon="plus">New chat</button>
+<div class="label">Documents <span id="count">0</span></div>
+<div id="files"></div>
+<button id="upload" data-icon="upload">Upload document</button>
+<input type="file" id="file" accept=".pdf,.md,.txt" hidden>
+<div class="hint">PDF, MD, TXT · Up to 2 MB</div>
+<section class="meter" aria-live="polite">
+<div class="label">Session usage</div>
+<div class="total"><strong id="total">0</strong>tokens</div>
+<div class="bar" id="bar"></div>
+<div id="rows"></div>
+<div class="row cost">Est. cost <strong id="cost">$0.000000</strong></div>
+<details><summary>How usage is calculated</summary><p style="color:inherit;margin-top:8px">This tab since page load, including uploads and new chats. Updated after each response. Estimated USD per million tokens for Nova Lite input $0.06, output $0.24 and Titan V2 embeddings $0.02. Offline search uses no AWS tokens. Refresh resets totals.</p></details>
+</section></aside>
+<main>
+<header><button id="menu" data-icon="menu" aria-label="Documents and usage"></button>Document chat <span id="mode">Connecting…</span></header>
+<div id="scroll">
+<section id="intro">
+<svg class="art" viewBox="0 0 200 142" aria-hidden="true">
+<defs><radialGradient id="halo"><stop stop-color="#ded6ff"/><stop offset="1" stop-color="#fbfbfe"/></radialGradient><linearGradient id="page" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e7e1ff"/></linearGradient></defs>
+<ellipse cx="100" cy="76" rx="100" ry="66" fill="url(#halo)"/>
+<g fill="#7657eb"><path d="M102 6Q104 27 122 28Q104 30 102 50Q100 30 82 28Q100 27 102 6"/><path d="M148 19Q149 30 159 31Q149 32 148 43Q147 32 137 31Q147 30 148 19M42 35Q43 43 51 44Q43 45 42 53Q41 45 33 44Q41 43 42 35"/></g>
+<g stroke="#6748d3" stroke-width="2.5" stroke-linejoin="round"><path d="M100 83 37 63V113Q73 112 100 128Q127 112 163 113V63Z" fill="#957cff"/>
+<path d="M100 74Q82 55 45 55V106Q78 106 100 122Q122 106 155 106V55Q118 55 100 74Z" fill="url(#page)"/>
+<path d="M100 74V122" fill="none"/><path d="M57 71Q74 72 87 81M57 83Q74 84 87 93M143 71Q126 72 113 81M143 83Q126 84 113 93" stroke="#ae9bff" stroke-linecap="round" fill="none"/></g></svg>
+<h1>Ask your documents</h1><p id="welcome">Upload a file to get started.</p><div id="ideas"></div>
+</section>
+<div id="log" aria-live="polite"></div></div>
+<footer><div id="note" role="status"></div>
+<form id="chat"><button type="button" id="attach" data-icon="clip" aria-label="Upload document"></button><textarea id="question" aria-label="Question" maxlength="1500" rows="1" placeholder="Ask a question about your documents…" required></textarea><button class="primary" id="send" data-icon="arrow" aria-label="Send question"></button></form>
+<small id="privacy"></small></footer>
+</main>
 <script>
-const find=id=>document.getElementById(id)
-async function refresh(){let s=await (await fetch('/status')).json();find('state').textContent=s.mode+' · '+s.chunks+' chunks'}
-refresh()
-for(let form of document.forms) form.onsubmit=async e=>{
- e.preventDefault()
- let q=form.elements[0].value, box=document.createElement('article')
- find('log').append(box);box.textContent='Working…';form.elements[1].disabled=true
- try{
- let r=await fetch('/'+form.id,{method:'POST',... (form.id==='upload'?{body:new FormData(form)}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})})})
- if(r.status>=500) throw Error('Request failed. Check the server terminal and AWS access.')
- let data=await r.json()
- if(!r.ok)throw Error(data.detail)
- box.textContent=data.answer?q+'\n\n'+data.answer:'Document indexed.'
- data.sources?.forEach((s,i)=>{let d=document.createElement('details'),h=document.createElement('summary');h.textContent='['+(i+1)+'] '+s.file+' · p. '+s.page;d.append(h,s.excerpt);d.open=true;box.append(d)})
- form.reset();await refresh()
- }catch(err){box.textContent=err.message}finally{form.elements[1].disabled=false}
+const $=id=>document.getElementById(id)
+const paths={plus:'M12 4v16M4 12h16',upload:'M12 16V3m-6 6 6-6 6 6M3 15v5h18v-5',menu:'M3 6h18M3 12h18M3 18h18',clip:'M20 11 11 20A6 6 0 0 1 3 12L13 2A4 4 0 0 1 19 8L9 18A2 2 0 0 1 6 15L15 6',arrow:'M12 20V4M5 11l7-7 7 7',file:'M5 2h9l5 5v15H5Z M14 2v6h5M9 12h6M9 16h5',go:'M5 19 19 5M6 5h13v13'}
+function icon(name){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 24 24')
+ svg.innerHTML='<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="'+paths[name]+'"/>'
+ return svg
 }
-</script>
+document.querySelectorAll('[data-icon]').forEach(b=>b.prepend(icon(b.dataset.icon)))
+function add(parent,tag,text,cls=''){
+ const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el
+}
+const kinds=['input','output','embedding'],colors=['#ab98ff','#60dbca','#fbbf80']
+let totals={input:0,output:0,embedding:0,nanoUSD:0,complete:true},busy=false,cloud=false
+const money=u=>u.nanoUSD===null?'Unavailable':'$'+(u.nanoUSD/1e9).toFixed(9).replace(/(\.\d{6}\d*?)0+$/,'$1')
+const sum=u=>kinds.reduce((s,k)=>s+u[k],0)
+function meter(u){
+ if(u){
+  for(const k of kinds)totals[k]+=u[k]
+  totals.complete &&= u.complete
+  totals.nanoUSD=totals.nanoUSD===null||u.nanoUSD===null?null:totals.nanoUSD+u.nanoUSD
+ }
+ const n=sum(totals)
+ $('total').textContent=n.toLocaleString()+(totals.complete?'':'+')
+ $('cost').textContent=money(totals)
+ $('bar').replaceChildren();$('rows').replaceChildren()
+ kinds.forEach((k,i)=>{
+  const row=add($('rows'),'div','','row')
+  add(row,'span',['Input','Output','Embeddings'][i],'k').style.setProperty('--c',colors[i])
+  add(row,'span',totals[k].toLocaleString())
+  const seg=add($('bar'),'div','');seg.style.background=colors[i];seg.style.width=(n?totals[k]/n*100:0)+'%'
+ })
+}
+meter()
+function render(s){
+ cloud=!!s.model
+ $('mode').textContent=cloud?'Bedrock':'Offline search'
+ $('mode').title=s.mode
+ $('privacy').textContent=cloud?'AWS receives document text and questions. Check answers against the sources.':'Local search only · No AWS charges'
+ $('count').textContent=s.files.length
+ $('files').replaceChildren()
+ for(const f of s.files)add($('files'),'div',f,'doc').prepend(icon('file'))
+ $('welcome').textContent=!s.files.length?'Upload a document to start searching.':cloud?'Get answers with citations from your indexed documents.':'Search your files for matching passages, right on your Mac.'
+ $('ideas').replaceChildren()
+ if(s.files.includes('atlas.md')){
+  for(const q of ['When does Atlas deploy?','Who approves a rollback?']){
+   const b=add($('ideas'),'button',q);b.append(icon('go'));b.onclick=()=>ask(q)
+  }
+ }else if(!s.files.length)add($('ideas'),'button','Upload a document').onclick=()=>$('file').click()
+}
+function dismiss(){$('side').classList.remove('open')}
+$('menu').onclick=()=>$('side').classList.add('open')
+$('close').onclick=dismiss
+document.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss()})
+$('scroll').onclick=dismiss
+function bottom(){$('scroll').scrollTop=$('scroll').scrollHeight}
+function lock(value,msg=''){
+ busy=value;$('note').textContent=msg
+ for(const id of ['question','attach','upload','send','new'])$(id).disabled=value
+}
+async function request(path,options){
+ const r=await fetch(path,options)
+ const u=JSON.parse(r.headers.get('X-Usage'))
+ if(u)meter(u)
+ const data=await r.json()
+ if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Check the file or question and try again.')
+ return [data,u]
+}
+function stats(u){return u?(u.complete?'':'Partial · ')+sum(u).toLocaleString()+' tokens · '+money(u):'Usage unavailable'}
+async function upload(file){
+ if(!file||busy)return
+ dismiss();lock(true,'Indexing '+file.name+'…')
+ const body=new FormData();body.append('file',file)
+ try{
+  const [s,u]=await request('/upload',{method:'POST',body})
+  render(s);lock(false,file.name+' indexed · '+stats(u))
+ }catch(e){lock(false,e.message)}
+ $('file').value=''
+}
+$('upload').onclick=$('attach').onclick=()=>$('file').click()
+$('file').onchange=e=>upload(e.target.files[0])
+$('upload').ondragover=e=>{e.preventDefault();$('upload').classList.add('drag')}
+$('upload').ondragleave=()=>$('upload').classList.remove('drag')
+$('upload').ondrop=e=>{e.preventDefault();$('upload').ondragleave();upload(e.dataTransfer.files[0])}
+const q=$('question')
+q.oninput=()=>{q.style.height='auto';q.style.height=q.scrollHeight+'px'}
+$('new').onclick=()=>{
+ dismiss();$('log').replaceChildren();$('intro').hidden=false;q.value='';q.oninput();lock(false);q.focus()
+}
+async function ask(text){
+ text=text.trim()
+ if(!text||busy)return
+ $('intro').hidden=true
+ add($('log'),'article',text,'ask')
+ q.value='';q.oninput();lock(true,cloud?'Searching and generating…':'Searching documents…');bottom()
+ const box=add($('log'),'article','')
+ try{
+  const [data,u]=await request('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:text})})
+  add(box,'b',cloud?'KnowledgeForge':'Local search')
+  add(box,'div',data.answer,'reply')
+  data.sources.forEach((s,i)=>{
+   const d=add(box,'details','')
+   add(d,'summary','['+(i+1)+'] '+s.file+' · Page '+s.page)
+   add(d,'div',s.excerpt);d.open=!cloud
+  })
+  add(box,'small',stats(u))
+ }catch(e){add(box,'div',e.message);q.value=text;q.oninput()}
+ lock(false);bottom();q.focus()
+}
+$('chat').onsubmit=e=>{e.preventDefault();ask(q.value)}
+q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask(q.value)}}
+lock(true)
+request('/status').then(([s])=>{render(s);lock(false)}).catch(()=>lock(true,'Cannot reach the server. Restart FastAPI and reload.'))
+</script></body></html>

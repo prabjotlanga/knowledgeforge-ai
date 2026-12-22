@@ -8,6 +8,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 from fastapi.testclient import TestClient
 
 
+def check_response(response):
+    if response.is_error:
+        raise SystemExit(response.json().get("detail", "Bedrock smoke test failed."))
+    print("Usage:", response.headers.get("X-Usage", "unavailable"))
+
+
 def main():
     os.environ.setdefault("AWS_PROFILE", "knowledgeforge")
     os.environ.setdefault("AWS_REGION", "us-east-1")
@@ -18,9 +24,9 @@ def main():
     from app import app
     sample = Path(__file__).with_name("atlas.md").read_bytes()
     with TestClient(app) as client:
-        client.post("/upload", files={"file": ("atlas.md", sample)}).raise_for_status()
+        check_response(client.post("/upload", files={"file": ("atlas.md", sample)}))
         reply = client.post("/chat", json={"question": "When does Atlas deploy?"})
-        reply.raise_for_status()
+        check_response(reply)
         data = reply.json()
         print(data["answer"])
         if "thursday" not in data["answer"].lower() or not any(
