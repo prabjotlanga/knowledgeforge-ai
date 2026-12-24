@@ -43,6 +43,7 @@ def generate(question, evidence, meter):
         if (response.status_code == 401 and os.getenv("AWS_PROFILE") == "knowledgeforge"
                 and refresh_login(region)):
             response = send()
+        meter.upstream = response.status_code
         if response.is_error:
             message = {
                 401: "Check your AWS session with aws sts get-caller-identity --profile knowledgeforge. If expired, sign in again. Otherwise check model access.",

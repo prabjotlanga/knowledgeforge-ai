@@ -162,3 +162,57 @@ def test_migrate_legacy_index(client):
     result = client.post("/chat", json={"question":"Where can I park my car?"})
     assert result.json()["sources"][0]["page"] == 3
     assert app.index.get()["ids"] == ["old"]
+
+
+def test_analytics(client):
+    import telemetry
+    assert client.get("/api/analytics").json()["recent"] == []
+    assert client.get("/api/analytics?days=2").status_code == 422
+    client.post("/chat",json={"question":"sensitive question"})
+    client.post("/upload",files={"file":("private.md",b"private document")})
+    client.post("/chat",json={"question":"private document"})
+    res = client.get("/api/analytics?days=7")
+    data = res.json()
+    assert len(data["series"]) == 7
+    assert (data["chats"], data["uploads"], data["errors"]) == (2, 1, 1)
+    assert data["hits"] == 1 and data["answers"] == 0 and data["cost"] == 0
+    assert data["stages"]["search_ms"] is not None and data["p95"] > 0
+    assert len(client.get("/api/analytics").json()["recent"]) == 3
+    assert not telemetry.report("mantle", 1)["recent"]
+    with telemetry.database() as db:
+        dump = " ".join(db.iterdump())
+    assert "private" not in dump and "sensitive" not in dump
+
+
+def test_history_window(client, monkeypatch):
+    import app
+    import telemetry
+    now = 1800000000
+    monkeypatch.setattr(telemetry.time, "time", lambda: now)
+    usage = app.Meter()
+    usage.add("input", 10)
+    usage.add("output", 15)
+    usage.cited = True
+    usage.passages = 2
+    for age in [31, 4, 2, 0]:
+        now = 1800000000 - age * 86400
+        telemetry.record("mantle", "chat", 200, 100, usage)
+    for days, expected in [(1,1),(7,3),(30,3)]:
+        data = telemetry.report("mantle", days)
+        assert sum(b["input"] for b in data["series"]) == 10 * expected
+        assert data["answers"] == data["cited"] == expected
+        assert data["p95"] == 100
+    with telemetry.database() as db:
+        assert db.execute("SELECT count(*) FROM events").fetchone()[0] == 3
+
+
+def test_analytics_excludes_smoke_and_survives_restart(client, monkeypatch):
+    import app
+    monkeypatch.setattr(app.app.state, "smoke_test", True, raising=False)
+    client.post("/chat", json={"question": "startup"})
+    assert client.get("/api/analytics").json()["recent"] == []
+    app.app.state.smoke_test = False
+    client.post("/chat", json={"question": "one user request"})
+    with TestClient(app.app) as restarted:
+        assert restarted.get("/api/analytics").json()["chats"] == 1
+        assert restarted.get("/static/chart.umd.min.js").status_code == 200

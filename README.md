@@ -2,7 +2,7 @@
 
 Ask questions about PDFs, Markdown and text files. Expand a citation to check the original passage and page.
 
-[Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Troubleshooting](#troubleshooting)
+[Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Analytics](#analytics) · [Troubleshooting](#troubleshooting)
 
 ## V1 architecture
 
@@ -161,6 +161,23 @@ uv run python start_bedrock.py
 Skip login if already authenticated. The launcher temporarily indexes Atlas, checks for a Thursday answer citing the sample, then serves [the Bedrock app](http://127.0.0.1:8001). If AWS reports pending account verification, use offline mode until verification finishes.
 
 For another authorized identity, verify it with STS, then set `BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0` in your environment and run the uvicorn command above. This skips the guided check. Index documents again when switching modes.
+
+## Analytics
+
+Choose **Analytics** next to **Chat** on either the [Mantle app](http://127.0.0.1:8001/#analytics) or [offline demo](http://127.0.0.1:8000/#analytics). Upload a file and ask a question to populate the dashboard. No additional service or build step is required. The browser loads [Chart.js 4.5.1](static/Chart-LICENSE.md) locally.
+
+The dashboard shows the current mode across sessions. Select the last 24 hours, 7 days or 30 days. Charts use hourly buckets for 24 hours and rolling 24-hour buckets for longer ranges. The dashboard refreshes every 30 seconds while visible. The API is `GET /api/analytics?days=1` (also accepts 7 or 30).
+
+| Metric | Interpretation |
+|---|---|
+| Chat success | Share of chat responses below HTTP 400, including searches with no matches |
+| P95 latency | 95th percentile of server-side chat duration, including failed requests |
+| Stage timing | Average time for each stage across requests that reached it |
+| Queries with matches | Share of completed retrievals with at least one passage |
+| Valid citation IDs | Model responses with in-range citation numbers. This does not measure factual accuracy. |
+| Reported tokens | Provider counts for chat and uploads. A plus sign indicates incomplete data. Local MiniLM runs do not generate AWS embedding tokens. |
+
+[Telemetry](telemetry.py) stores numeric measurements, timestamps, mode and action in `.data/analytics.sqlite3` under the configured index directory. The analytics database excludes prompts, responses, filenames, chunks and credentials. Chroma separately retains indexed documents. Rows older than 30 days are pruned on the next recorded request. Startup checks, dashboard reads and activity before installation are excluded. The latest 20 requests include the final Mantle error status when available.
 
 ## Token usage and estimated cost
 

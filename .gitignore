@@ -9,3 +9,5 @@ AWS-signin.txt
 KnowledgeForgeBedrock.json
 *.pem
 *.key
+
+*.sqlite3*

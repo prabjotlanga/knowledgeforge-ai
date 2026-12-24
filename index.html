@@ -68,7 +68,7 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 #mention{color:#694ddb;font-size:21px}
 #chips{display:flex;gap:6px;flex-wrap:wrap;max-height:96px;overflow:auto}
 #chips button{background:#ede8ff;color:#5035ad;padding:5px 10px;border-radius:10px;overflow-wrap:anywhere;max-width:100%;font-size:13px;margin-bottom:6px}
-</style></head>
+</style><link rel="stylesheet" href="/static/analytics.css"></head>
 <body>
 <dialog id="removeDialog" aria-labelledby="removeTitle" aria-describedby="removeInfo">
 <h2 id="removeTitle"></h2><p id="removeInfo"></p>
@@ -91,7 +91,7 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 <details><summary>How usage is calculated</summary><p style="color:inherit;margin-top:8px">This tab since page load, including uploads and new chats. Updated after each response. Estimated USD per million tokens for Nova Lite input $0.06, output $0.24 and Titan V2 embeddings $0.02. Offline search uses no AWS tokens. Mantle shows token counts only. Refresh resets totals.</p></details>
 </section></aside>
 <main>
-<header><button id="menu" data-icon="menu" aria-label="Documents and usage"></button>Document chat <span id="mode">Connecting…</span></header>
+<header><button id="menu" data-icon="menu" aria-label="Documents and usage"></button><nav id="views" aria-label="Workspace"><a href="#chat" id="chatView">Chat</a><a href="#analytics" id="analyticsView"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 16V9M10 16V4M16 16V7"/></svg>Analytics</a></nav><span id="mode">Connecting…</span></header>
 <div id="scroll">
 <section id="intro">
 <svg class="art" viewBox="0 0 200 142" aria-hidden="true">
@@ -109,6 +109,28 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 <div id="chips"></div>
 <form id="chat"><button id="mention" type="button" aria-label="Mention document" title="Mention a document">@</button><button type="button" id="attach" data-icon="clip" aria-label="Upload document"></button><textarea id="question" aria-label="Question" maxlength="1500" rows="1" aria-autocomplete="list" aria-controls="picker" aria-expanded="false" placeholder="Ask a question or type @ to select files…" required></textarea><button class="primary" id="send" data-icon="arrow" aria-label="Send question"></button></form></div>
 <small id="privacy"></small></footer>
+<section id="dashboard" hidden aria-label="Analytics">
+<div class="wrap">
+<div class="top">
+<div><h1>Analytics</h1><p id="updated" role="status">Loading request history…</p></div>
+<div class="controls"><select id="period" aria-label="Time range"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+<button id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 3v7h-7"/></svg>Refresh</button></div>
+</div>
+<p id="empty" class="info" hidden>No requests in this period. Ask a question or upload a file in Chat to start tracking activity.</p>
+<div id="stats" class="grid cards"></div>
+<div class="grid">
+<div class="panel"><div class="head"><h2>Chat traffic</h2><div class="key"><span><i style="background:#7055ed"></i>Requests</span><span><i style="background:#e25476"></i>Errors</span></div></div>
+<div class="plot"><canvas id="traffic" role="img" aria-label="Chat requests and errors by time"></canvas></div></div>
+<div class="panel"><div class="head"><h2>Token usage</h2><div class="key"><span><i style="background:#7055ed"></i>Input</span><span><i style="background:#13a998"></i>Output</span><span><i style="background:#e79b36"></i>Embedding</span></div></div>
+<div class="plot"><canvas id="tokensChart" role="img" aria-label="Reported tokens by time"></canvas></div></div>
+<div class="panel"><h2>Average time by stage</h2><div id="stages"></div></div>
+<div class="panel"><h2>Retrieval and answers</h2><div id="quality"></div></div>
+</div>
+<div class="panel"><div class="head"><h2>Recent requests</h2><small>Latest 20 · local time</small></div>
+<div class="table"><table><thead><tr><th>Time</th><th>Action</th><th>HTTP</th><th>Passages</th><th>Tokens</th><th>Duration</th></tr></thead><tbody id="historyRows"></tbody></table></div></div>
+<p class="caption" id="costNote"></p>
+<p class="caption">Local SQLite history · 30 days · No prompts, answers, filenames or document text stored in analytics.</p>
+</div></section>
 </main>
 <script>
 const $=id=>document.getElementById(id)
@@ -219,6 +241,7 @@ async function request(path,options){
 function stats(u){return u?(u.complete?'':'Partial · ')+sum(u).toLocaleString()+' tokens · '+money(u):'Usage unavailable'}
 async function upload(file){
  if(!file||busy)return
+ if(location.hash==='#analytics')location.hash='chat'
  dismiss();lock(true,'Indexing '+file.name+'…')
  const body=new FormData();body.append('file',file)
  try{
@@ -304,6 +327,7 @@ q.onkeydown=e=>{
  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask(q.value)}
 }
 $('new').onclick=()=>{
+ if(location.hash==='#analytics')location.hash='chat'
  selected=[];chips();hidePicker();dismiss();$('log').replaceChildren();$('intro').hidden=false;q.value='';q.oninput();lock(false);q.focus()
 }
 async function ask(text){
@@ -346,4 +370,5 @@ $('chat').onsubmit=e=>{e.preventDefault();ask(q.value)}
 
 lock(true)
 request('/status').then(([s])=>{render(s);lock(false)}).catch(()=>lock(true,'Cannot reach the server. Restart FastAPI and reload.'))
-</script></body></html>
+</script><script src="/static/chart.umd.min.js"></script>
+<script src="/static/analytics.js"></script></body></html>
