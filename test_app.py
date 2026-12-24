@@ -216,3 +216,28 @@ def test_analytics_excludes_smoke_and_survives_restart(client, monkeypatch):
     with TestClient(app.app) as restarted:
         assert restarted.get("/api/analytics").json()["chats"] == 1
         assert restarted.get("/static/chart.umd.min.js").status_code == 200
+
+
+def test_large_upload(client, monkeypatch):
+    import app
+    vectors = Mock(side_effect=lambda docs: [[1., 0.]] * len(docs))
+    monkeypatch.setattr(app, "local_vectors", vectors)
+    data = b" " * 2_000_000 + b"word " * 8000
+    result = client.post("/upload", files={"file": ("large.txt", data)}).json()
+    assert result["chunks"] > 40
+    assert vectors.call_count == 2
+    assert all(len(call.args[0]) <= 32 for call in vectors.call_args_list)
+    monkeypatch.setattr(app, "MAX_UPLOAD_MB", 1)
+    assert client.post("/upload", files={"file": ("big.txt", data)}).status_code == 413
+    monkeypatch.setattr(app, "MAX_DOCUMENT_CHUNKS", 1)
+    assert client.post("/upload", files={"file": ("long.md", b"x"*900)}).status_code == 413
+    assert client.get("/status").json()["files"] == ["large.txt"]
+
+
+def test_failed_batch_cleanup(client, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "local_vectors", Mock(side_effect=[
+        [[1., 0.]] * 32, app.HTTPException(503, "embedding unavailable")]))
+    result = client.post("/upload", files={"file": ("long.txt", b"x"*30000)})
+    assert result.status_code == 503
+    assert client.get("/status").json()["chunks"] == 0

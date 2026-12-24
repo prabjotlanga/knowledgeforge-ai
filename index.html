@@ -81,7 +81,7 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 <div id="files"></div>
 <button id="upload" data-icon="upload">Upload document</button>
 <input type="file" id="file" accept=".pdf,.md,.txt" hidden>
-<div class="hint">PDF, MD, TXT · Up to 2 MB</div>
+<div class="hint" id="limits">PDF, MD, TXT</div>
 <section class="meter" aria-live="polite">
 <div class="label">Session usage</div>
 <div class="total"><strong id="total">0</strong>tokens</div>
@@ -167,7 +167,11 @@ function meter(u){
  })
 }
 meter()
+let maxUploadMB
 function render(s){
+ maxUploadMB=s.max_upload_mb
+ $('limits').textContent='PDF, MD, TXT · Up to '+maxUploadMB+' MB'
+ $('limits').title='Up to '+s.max_document_chunks.toLocaleString()+' text chunks per file'
  filenames=s.files
  selected=selected.filter(f=>filenames.includes(f))
  chips();hidePicker()
@@ -241,6 +245,10 @@ async function request(path,options){
 function stats(u){return u?(u.complete?'':'Partial · ')+sum(u).toLocaleString()+' tokens · '+money(u):'Usage unavailable'}
 async function upload(file){
  if(!file||busy)return
+ if(file.size>maxUploadMB*1000000){
+  $('file').value=''
+  return lock(false,'Maximum file size is '+maxUploadMB+' MB')
+ }
  if(location.hash==='#analytics')location.hash='chat'
  dismiss();lock(true,'Indexing '+file.name+'…')
  const body=new FormData();body.append('file',file)

@@ -196,7 +196,7 @@ Uploads add embedding costs separately. The API calculates in integer nanodollar
 
 ## How retrieval works
 
-1. FastAPI accepts a UTF-8 text or Markdown file or a PDF with selectable text. Uploads are limited to 2 MB and 40 chunks.
+1. FastAPI accepts a UTF-8 text or Markdown file or a PDF with selectable text. The defaults are 25 MB per file and 4,000 chunks (roughly 3.4 million characters of continuous text). Both limits apply. Set `MAX_UPLOAD_MB` and `MAX_DOCUMENT_CHUNKS` before starting the server to change them. Larger documents take longer to index in batches of 32. The optional Titan mode makes a paid embedding request per chunk.
 2. Each page becomes 1,000-character passages with 150 characters of overlap. The filename and page number travel with each passage.
 3. In Mantle and offline modes, Chroma’s all-MiniLM-L6-v2 encoder runs locally. Each vector combines 384 semantic dimensions and 640 hashed-word dimensions, weighted 85% and 15% by squared norm. The unfiltered search uses a 0.32 similarity cutoff. Startup updates legacy word-only vectors in place, preserving chunk IDs, text and page numbers.
 4. Chroma stores the vectors locally. Offline search, Mantle and Titan each use separate collections. Re-index files when switching modes.

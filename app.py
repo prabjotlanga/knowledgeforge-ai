@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
 from functools import lru_cache
 import hashlib
-import io
 import json
 import os
 import re
@@ -32,6 +31,11 @@ async def lifespan(_app):
 
 app = FastAPI(lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
+MAX_DOCUMENT_CHUNKS = int(os.getenv("MAX_DOCUMENT_CHUNKS", "4000"))
+if min(MAX_UPLOAD_MB, MAX_DOCUMENT_CHUNKS) < 1:
+    raise ValueError("Upload limits must be positive integers")
+
 model = os.getenv("BEDROCK_MODEL_ID")
 use_mantle = model == mantle.MODEL
 collection = "mantle_local_words" if use_mantle else ("titan_v2" if model else "offline_demo")
@@ -162,6 +166,7 @@ def analytics(days: Literal["1", "7", "30"] = "1"):
 def status():
     metadata = index.get(include=["metadatas"])["metadatas"]
     return {"mode": model or "Offline · matching excerpts only", "model": model,
+            "max_upload_mb": MAX_UPLOAD_MB, "max_document_chunks": MAX_DOCUMENT_CHUNKS,
             "files": sorted({item["file"] for item in metadata}), "chunks": len(metadata)}
 
 
@@ -188,29 +193,56 @@ def clear_documents(confirm: bool = False):
 @app.post("/upload")
 def upload(file: UploadFile, request: Request):
     name = Path(file.filename or "").name
-    raw = file.file.read(2_000_001)
-    if len(raw) > 2_000_000:
-        raise HTTPException(413, "Maximum file size is 2 MB")
+    limit = MAX_UPLOAD_MB * 1_000_000
+    if file.size is not None and file.size > limit:
+        raise HTTPException(413, f"Maximum file size is {MAX_UPLOAD_MB} MB")
+    digest = hashlib.sha256(name.encode())
+    while block := file.file.read(1_000_000):
+        if file.file.tell() > limit:
+            raise HTTPException(413, f"Maximum file size is {MAX_UPLOAD_MB} MB")
+        digest.update(block)
+    file.file.seek(0)
+    chunks = []
     try:
         if name.lower().endswith(".pdf"):
-            pages = [p.extract_text() or "" for p in PdfReader(io.BytesIO(raw)).pages]
+            pages = (p.extract_text() or "" for p in PdfReader(file.file).pages)
         elif name.lower().endswith((".md", ".txt")):
-            pages = [raw.decode()]
+            pages = [file.file.read().decode()]
         else:
             raise ValueError()
+        for page, text in enumerate(pages, 1):
+            for i in range(0, len(text), 850):
+                chunk = text[i:i+1000].strip()
+                if chunk:
+                    chunks.append((page, chunk))
+                    if len(chunks) > MAX_DOCUMENT_CHUNKS:
+                        raise HTTPException(413, f"Document exceeds {MAX_DOCUMENT_CHUNKS:,} text chunks. Split it into smaller files.")
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(400, "Use a readable PDF or UTF-8 Markdown/text file")
-    chunks = [(page, text[i:i+1000].strip()) for page, text in enumerate(pages, 1)
-              for i in range(0, len(text), 850) if text[i:i+1000].strip()]
-    if not 1 <= len(chunks) <= 40:
-        raise HTTPException(400, "Use a shorter document with selectable text (1–40 chunks)")
-    key = hashlib.sha256(name.encode()+raw).hexdigest()
-    docs = [text for _, text in chunks]
-    index.upsert(ids=[f"{key}-{i}" for i in range(len(docs))], documents=docs,
-                 embeddings=(local_vectors(docs) if not model or use_mantle else
-                             [embed(text, request.state.meter) for text in docs]),
-                 metadatas=[{"file": name, "page": page,
-                             "encoder": VECTOR_VERSION if not model or use_mantle else "titan"} for page, _ in chunks])
+    if not chunks:
+        raise HTTPException(400, "Use a document with selectable text")
+
+    key = digest.hexdigest()
+    local = not model or use_mantle
+    existing = set(index.get(where={"file": name}, include=[])["ids"])
+    added = []
+    try:
+        for start in range(0, len(chunks), 32):
+            batch = chunks[start:start+32]
+            docs = [text for _, text in batch]
+            ids = [f"{key}-{start+i}" for i in range(len(batch))]
+            vectors = local_vectors(docs) if local else [embed(t, request.state.meter) for t in docs]
+            index.upsert(ids=ids, documents=docs, embeddings=vectors,
+                         metadatas=[{"file": name, "page": page,
+                                     "encoder": VECTOR_VERSION if local else "titan"} for page, _ in batch])
+            added.extend(i for i in ids if i not in existing)
+    except Exception:
+        # Keep previously indexed copies if a later batch fails.
+        for start in range(0, len(added), 32):
+            index.delete(ids=added[start:start+32])
+        raise
     return status()
 
 
