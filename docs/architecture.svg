@@ -22,10 +22,10 @@
 <ellipse cx="92" cy="453" rx="23" ry="8"/><path d="M69 453v34c0 11 46 11 46 0v-34M69 470c0 11 46 11 46 0"/>
 </g>
 <text x="142" y="122" class="head">Browser</text><text x="142" y="150">Chat, citations and token usage</text>
-<text x="142" y="274" class="head">FastAPI</text><text x="142" y="303">MiniLM and keyword search</text><text x="142" y="329">Check citation numbers</text>
+<text x="142" y="274" class="head">FastAPI</text><text x="142" y="303">MiniLM + BM25 search</text><text x="142" y="329">Check citation numbers</text>
 <text x="142" y="463" class="head">ChromaDB</text><text x="142" y="492">Hybrid vectors and passages</text>
 <path class="edge" marker-start="url(#end)" d="M92 179V233"/><text x="142" y="212">Upload or ask a question</text>
-<path class="edge" marker-start="url(#end)" d="M92 359V417"/><text x="142" y="394">Filter by @file and rank</text>
+<path class="edge" marker-start="url(#end)" d="M92 359V417"/><text x="142" y="394">Filter by @file and rerank</text>
 <rect class="box" x="737" y="82" width="342" height="92" rx="12"/>
 <g transform="translate(755 101) scale(0.68)"><g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
         <g fill="#DD344C">
@@ -50,5 +50,5 @@
 <path d="M755 346H1061" stroke="#d8e1eb"/>
 <text x="908" y="389" text-anchor="middle" class="head">GPT-OSS 20B</text><text x="908" y="421" text-anchor="middle">Generate a cited answer</text>
 <path class="edge" d="M451 258H732"/><path class="edge" d="M736 339H455"/>
-<g text-anchor="middle"><text x="594" y="187" class="label">Signed request</text><text x="594" y="215">Question and up to</text><text x="594" y="239">four passages</text>
+<g text-anchor="middle"><text x="594" y="187" class="label">Signed request</text><text x="594" y="215">Question and up to</text><text x="594" y="239">five passages</text>
 <text x="594" y="372" class="label">Model response</text><text x="594" y="400">Answer and token</text><text x="594" y="424">counts</text></g></svg>

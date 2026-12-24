@@ -230,7 +230,7 @@ def test_large_upload(client, monkeypatch):
     monkeypatch.setattr(app, "MAX_UPLOAD_MB", 1)
     assert client.post("/upload", files={"file": ("big.txt", data)}).status_code == 413
     monkeypatch.setattr(app, "MAX_DOCUMENT_CHUNKS", 1)
-    assert client.post("/upload", files={"file": ("long.md", b"x"*900)}).status_code == 413
+    assert client.post("/upload", files={"file": ("long.md", b"x"*1001)}).status_code == 413
     assert client.get("/status").json()["files"] == ["large.txt"]
 
 
@@ -241,3 +241,62 @@ def test_failed_batch_cleanup(client, monkeypatch):
     result = client.post("/upload", files={"file": ("long.txt", b"x"*30000)})
     assert result.status_code == 503
     assert client.get("/status").json()["chunks"] == 0
+
+
+def test_structure_and_bounds():
+    from retrieval import split_page
+    text = "## One\n" + "A sentence. " * 120 + "\n\n## Two\nNext topic."
+    chunks = list(split_page(text))
+    assert len(chunks) == 3
+    assert all(c.startswith("## One\n") and c.endswith(".") for c in chunks[:2])
+    assert sum(c.count("A sentence.") for c in chunks) == 120
+    assert chunks[-1] == "## Two\nNext topic."
+    assert max(map(len, split_page("## Header\n" + "x"*3000))) <= 1000
+
+
+def test_bm25_fusion_and_codes(client):
+    import app
+    from retrieval import BM25, fuse
+    assert fuse(["a", "b"], ["c", "b"])[0] == "b"
+    for code in ("AC-120", "AC-102"):
+        client.post("/upload", files={"file": (code+".md", f"{code} motor cover")}).raise_for_status()
+    corpus = BM25(app.index)
+    assert corpus.rank("AC-120", "AC-102.md") == []
+    assert len(corpus.rank("AC-120", None)) == 1
+
+    def ask(code):
+        return client.post("/chat", json={"question": f"Describe {code}"}).json()["sources"]
+
+    assert [s["file"] for s in ask("AC-120")] == ["AC-120.md"]
+    assert not ask("AC-999")
+    client.delete("/documents/AC-120.md").raise_for_status()
+    assert not ask("AC-120")
+    client.post("/upload", files={"file": ("new.md", "AC-120 new cover")}).raise_for_status()
+    assert ask("AC-120")[0]["file"] == "new.md"
+
+
+def test_reupload_replaces_only_identical_v1_revision(client):
+    import app
+    data = b"## Section\nAtlas release policy"
+    key = app.hashlib.sha256(b"atlas.md"+data).hexdigest()
+    app.index.upsert(ids=[key+"-0", key+"-1", "different-0"],
+                     embeddings=[[0.0]*1024]*3, documents=["old"]*3,
+                     metadatas=[{"file": "atlas.md", "page": 1}]*3)
+    for _ in range(2):
+        client.post("/upload", files={"file": ("atlas.md", data)}).raise_for_status()
+    assert set(app.index.get()["ids"]) == {"different-0", f"v2-{key}-0"}
+
+
+def test_rerank_pool_and_mentions(client, monkeypatch):
+    import app
+    import retrieval
+    for name in ["one.md", "two.md"]:
+        text = "\n".join(f"## Topic {i}\nAtlas policy {i}" for i in range(25))
+        client.post("/upload", files={"file": (name, text)}).raise_for_status()
+    scores = Mock(side_effect=lambda q, passages: list(range(len(passages))))
+    monkeypatch.setattr(retrieval.reranker, "scores", scores)
+    sources = client.post("/chat", json={"question": "Atlas", "documents": ["one.md", "two.md"]}).json()["sources"]
+    pool = scores.call_args.args[1]
+    assert len(pool) == 20 and len(sources) == 5
+    assert [s["file"] for s in sources[:2]] == ["one.md", "two.md"]
+    assert sources[1]["excerpt"] == pool[-1]

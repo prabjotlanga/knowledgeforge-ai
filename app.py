@@ -11,6 +11,8 @@ import time
 from typing import Literal
 from fastapi.staticfiles import StaticFiles
 import telemetry
+import retrieval
+import httpx
 import mantle
 import boto3
 import chromadb
@@ -176,7 +178,9 @@ def delete_document(filename: str):
     where = {"file": filename}
     if not index.get(where=where, limit=1, include=[])["ids"]:
         raise HTTPException(404, "Document already removed. Refresh the page.")
-    index.delete(where=where)
+    with retrieval.lock:
+        index.delete(where=where)
+        retrieval.invalidate()
     return status()
 
 
@@ -186,7 +190,9 @@ def clear_documents(confirm: bool = False):
         raise HTTPException(400, "Confirm clearing this document index.")
     # Every uploaded chunk has a positive page number. Keep the collection
     # itself so the running server can accept new uploads immediately.
-    index.delete(where={"page": {"$gte": 1}})
+    with retrieval.lock:
+        index.delete(where={"page": {"$gte": 1}})
+        retrieval.invalidate()
     return status()
 
 
@@ -211,8 +217,9 @@ def upload(file: UploadFile, request: Request):
         else:
             raise ValueError()
         for page, text in enumerate(pages, 1):
-            for i in range(0, len(text), 850):
-                chunk = text[i:i+1000].strip()
+            passages = (retrieval.split_page(text) if not model or use_mantle else
+                        (text[i:i+1000].strip() for i in range(0, len(text), 850)))
+            for chunk in passages:
                 if chunk:
                     chunks.append((page, chunk))
                     if len(chunks) > MAX_DOCUMENT_CHUNKS:
@@ -226,23 +233,31 @@ def upload(file: UploadFile, request: Request):
 
     key = digest.hexdigest()
     local = not model or use_mantle
-    existing = set(index.get(where={"file": name}, include=[])["ids"])
-    added = []
-    try:
-        for start in range(0, len(chunks), 32):
-            batch = chunks[start:start+32]
-            docs = [text for _, text in batch]
-            ids = [f"{key}-{start+i}" for i in range(len(batch))]
-            vectors = local_vectors(docs) if local else [embed(t, request.state.meter) for t in docs]
-            index.upsert(ids=ids, documents=docs, embeddings=vectors,
-                         metadatas=[{"file": name, "page": page,
-                                     "encoder": VECTOR_VERSION if local else "titan"} for page, _ in batch])
-            added.extend(i for i in ids if i not in existing)
-    except Exception:
-        # Keep previously indexed copies if a later batch fails.
-        for start in range(0, len(added), 32):
-            index.delete(ids=added[start:start+32])
-        raise
+    # Stage new boundaries separately so a failed re-upload preserves v1 passages.
+    prefix = f"v2-{key}" if local else key
+    with retrieval.lock:
+        retrieval.invalidate()
+        existing = set(index.get(where={"file": name}, include=[])["ids"])
+        added = []
+        try:
+            for start in range(0, len(chunks), 32):
+                batch = chunks[start:start+32]
+                docs = [text for _, text in batch]
+                ids = [f"{prefix}-{start+i}" for i in range(len(batch))]
+                vectors = local_vectors(docs) if local else [embed(t, request.state.meter) for t in docs]
+                index.upsert(ids=ids, documents=docs, embeddings=vectors,
+                             metadatas=[{"file": name, "page": page,
+                                         "encoder": VECTOR_VERSION if local else "titan"} for page, _ in batch])
+                added.extend(i for i in ids if i not in existing)
+        except Exception:
+            # Keep previously indexed copies if a later batch fails.
+            for start in range(0, len(added), 32):
+                index.delete(ids=added[start:start+32])
+            raise
+        if local:
+            legacy = [i for i in existing if i.startswith(key + "-")]
+            for start in range(0, len(legacy), 32):
+                index.delete(ids=legacy[start:start+32])
     return status()
 
 
@@ -262,19 +277,24 @@ def chat(body: Question, request: Request):
     with telemetry.stage(meter, "embed_ms"):
         vector = embed(body.question, meter)
     with telemetry.stage(meter, "search_ms"):
-        # Reserve one position per mention before filling remaining slots by distance.
-        groups = []
-        for name in names or [None]:
-            hits = index.query(query_embeddings=[vector], n_results=min(4, index.count()),
-                               where={"file": name} if name else None)
-            group = [(d, dict(meta, excerpt=text)) for meta, text, d in zip(
-                hits["metadatas"][0], hits["documents"][0], hits["distances"][0])
-                if name or (model and not use_mantle) or d <= 1.36]
-            if group:
-                groups.append(group)
-        ranked = [g[0] for g in groups]
-        ranked.extend(sorted([pair for g in groups for pair in g[1:]], key=lambda pair: pair[0]))
-        sources = [source for _, source in ranked[:4]]
+        if not model or use_mantle:
+            try:
+                sources = retrieval.search(index, body.question, vector, names)
+            except (httpx.HTTPError, OSError, ValueError) as exc:
+                raise HTTPException(503, "Local search unavailable. Check the reranker download and cache.") from exc
+        else:
+            # Reserve one position per mention before filling remaining slots by distance.
+            groups = []
+            for name in names or [None]:
+                hits = index.query(query_embeddings=[vector], n_results=min(4, index.count()),
+                                   where={"file": name} if name else None)
+                group = [(d, dict(meta, excerpt=text)) for meta, text, d in zip(
+                    hits["metadatas"][0], hits["documents"][0], hits["distances"][0])]
+                if group:
+                    groups.append(group)
+            ranked = [g[0] for g in groups]
+            ranked.extend(sorted([pair for g in groups for pair in g[1:]], key=lambda pair: pair[0]))
+            sources = [source for _, source in ranked[:4]]
     meter.passages = len(sources)
     answer = "Matching passages" if sources else "No matching passages."
     if model and sources:

@@ -4,9 +4,9 @@ Ask questions about PDFs, Markdown and text files. Expand a citation to check th
 
 [Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Analytics](#analytics) · [Troubleshooting](#troubleshooting)
 
-## V1 architecture
+## Architecture
 
-The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and combines local MiniLM embeddings with keyword matching. The model receives the question, retrieved passages and their filenames. AWS credentials stay on the server.
+The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and combines MiniLM vector search with BM25 and a local cross-encoder. The model receives the question, retrieved passages and their filenames. AWS credentials stay on the server.
 
 ![KnowledgeForge architecture showing FastAPI and ChromaDB on the Mac, with IAM-authorized calls to Amazon Bedrock Mantle in Oregon](docs/architecture.svg)
 
@@ -28,7 +28,9 @@ sequenceDiagram
     API-->>UI: Show indexed files
     UI->>API: Who approves a rollback?
     API->>DB: Rank passages within selected files or the full index
-    DB-->>API: Return up to four matching passages
+    DB-->>API: Return vector candidates
+    API->>API: Fuse with BM25 and rerank up to 20 candidates
+    API->>API: Keep up to five passages
     alt Matching evidence
         API->>M: Sign and send question and numbered passages
         M-->>API: GPT-OSS 20B answer and token counts
@@ -52,7 +54,7 @@ uv sync --locked --python 3.13
 uv run python -m pytest -q
 ```
 
-The first run downloads Chroma’s MiniLM model (about 80 MB) into the local cache. The tests mock cloud calls. They require no AWS credentials. If you already have the repository, start in its root and skip the first two commands.
+The first run downloads Chroma’s MiniLM model (about 80 MB). The first search also downloads a [MiniLM cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) and tokenizer (about 92 MB) to `.data/reranker/`. The app checks both reranker files against pinned SHA-256 digests. After setup, offline search runs locally. The tests mock cloud calls. They require no AWS credentials. If you already have the repository, start in its root and skip the first two commands.
 
 ### 2. Configure AWS access
 
@@ -197,10 +199,22 @@ Uploads add embedding costs separately. The API calculates in integer nanodollar
 ## How retrieval works
 
 1. FastAPI accepts a UTF-8 text or Markdown file or a PDF with selectable text. The defaults are 25 MB per file and 4,000 chunks (roughly 3.4 million characters of continuous text). Both limits apply. Set `MAX_UPLOAD_MB` and `MAX_DOCUMENT_CHUNKS` before starting the server to change them. Larger documents take longer to index in batches of 32. The optional Titan mode makes a paid embedding request per chunk.
-2. Each page becomes 1,000-character passages with 150 characters of overlap. The filename and page number travel with each passage.
-3. In Mantle and offline modes, Chroma’s all-MiniLM-L6-v2 encoder runs locally. Each vector combines 384 semantic dimensions and 640 hashed-word dimensions, weighted 85% and 15% by squared norm. The unfiltered search uses a 0.32 similarity cutoff. Startup updates legacy word-only vectors in place, preserving chunk IDs, text and page numbers.
-4. Chroma stores the vectors locally. Offline search, Mantle and Titan each use separate collections. Re-index files when switching modes.
-5. The chat endpoint retrieves up to four passages. In the Bedrock Runtime configuration, Nova receives the question and these passages. The app checks that citation numbers refer to retrieved passages. Readers still need to verify that the cited text supports each claim.
+2. Offline and Mantle uploads split on Markdown headings, pack paragraphs into passages up to 1,000 characters and prefer sentence boundaries for long text. Hard splits retain 150 characters of overlap. Each passage keeps its filename and page number. Existing passages remain searchable. Re-upload the identical file under its original name to replace its old boundaries.
+3. Chroma ranks vectors combining 384 MiniLM dimensions and 640 hashed-word dimensions (85% and 15% by squared norm). A separate in-memory BM25 index scores keyword matches and preserves codes like `AC-710`. It rebuilds on the first search after an edit or restart. Use a single server worker per collection.
+4. [Retrieval](retrieval.py) merges both rankings using reciprocal rank fusion (k = 60). Each selected file gets a turn in the 20-candidate pool. A [local cross-encoder](reranker.py) scores each question and passage together, then the app returns up to five passages. The analytics search time includes reranking.
+5. Without @mentions, a single letter-prefix numeric code such as `ERR-5042` requires an exact match. Other unscoped searches keep candidates with vector similarity ≥ 0.32 or cross-encoder logit ≥ −5. These are heuristics. Similar topics can still produce irrelevant results.
+6. Offline, Mantle and Titan use separate collections. Optional Titan/Nova mode retains fixed windows and four vector results. The app checks citation numbers. Readers should still verify each claim against the excerpt.
+
+## Retrieval benchmark
+
+On 16 new questions over the same 16 synthetic Markdown files, the expected evidence ranked first **14/16 before and 16/16 after**. Median warm local request time increased from 29.1 to 86.0 ms. Both versions returned passages for two of four unanswerable questions. These are small local retrieval tests. They do not measure generated answer accuracy.
+
+[Full results, limitations and baseline reproduction](evaluation/README.md)
+
+```bash
+uv run python benchmark.py
+uv run python benchmark.py --holdout
+```
 
 ## Development notes
 

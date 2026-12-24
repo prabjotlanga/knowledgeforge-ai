@@ -1,0 +1,79 @@
+{
+  "chunks": 48,
+  "questions": 16,
+  "hits_at_1": 16,
+  "hits_at_4": 16,
+  "mrr_at_4": 1.0,
+  "median_ms": 86.0,
+  "negative_queries": 4,
+  "false_hits": [
+    "Where can I park my car in Berlin?",
+    "How many sick days are employees entitled to?"
+  ],
+  "results": [
+    {
+      "question": "After how many days does Atlas purge its archived copies?",
+      "rank": 1
+    },
+    {
+      "question": "Whose permission do I need to undo a full Orion deployment?",
+      "rank": 1
+    },
+    {
+      "question": "What should a merchant renew if payments fail with ERR-5042?",
+      "rank": 1
+    },
+    {
+      "question": "I lost my login key. What do I have to show at the help desk?",
+      "rank": 1
+    },
+    {
+      "question": "Can a salaried employee telecommute every day of the week?",
+      "rank": 1
+    },
+    {
+      "question": "Should contractors use the employee system to file travel claims?",
+      "rank": 1
+    },
+    {
+      "question": "I'm a guest at the London branch. What do I need to wear?",
+      "rank": 1
+    },
+    {
+      "question": "How early can visitors check in at Paris reception on Monday?",
+      "rank": 1
+    },
+    {
+      "question": "How many days do enterprise customers have to pay?",
+      "rank": 1
+    },
+    {
+      "question": "Which day is the starter subscription charged to my card?",
+      "rank": 1
+    },
+    {
+      "question": "What is inside the AC-701 box?",
+      "rank": 1
+    },
+    {
+      "question": "Is it too late to report transit damage after three days?",
+      "rank": 1
+    },
+    {
+      "question": "How often does security check elevated permissions?",
+      "rank": 1
+    },
+    {
+      "question": "Do we replay the logs before or after restoring orders?",
+      "rank": 1
+    },
+    {
+      "question": "Will a receipt alone get my certification fee refunded?",
+      "rank": 1
+    },
+    {
+      "question": "How expensive can a room be before finance has to sign off?",
+      "rank": 1
+    }
+  ]
+}

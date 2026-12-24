@@ -1,0 +1,208 @@
+{
+  "chunks": 16,
+  "questions": 48,
+  "hits_at_1": 41,
+  "hits_at_4": 44,
+  "mrr_at_4": 0.8854,
+  "median_ms": 21.5,
+  "negative_queries": 8,
+  "false_hits": [
+    "When does the Tokyo reception open?",
+    "What is the intern vacation allowance?",
+    "What does ERR-5099 mean?"
+  ],
+  "results": [
+    {
+      "question": "When can I ship a normal Atlas update?",
+      "rank": 1
+    },
+    {
+      "question": "Who can approve reverting Atlas?",
+      "rank": 1
+    },
+    {
+      "question": "How long do we keep Atlas backups?",
+      "rank": 1
+    },
+    {
+      "question": "Which day is Orion deployed?",
+      "rank": 1
+    },
+    {
+      "question": "Who signs off on an Orion rollback?",
+      "rank": 1
+    },
+    {
+      "question": "When are Orion snapshots removed?",
+      "rank": 1
+    },
+    {
+      "question": "How do I resolve ERR-5042?",
+      "rank": 2
+    },
+    {
+      "question": "How long should I wait after ERR-5024?",
+      "rank": 1
+    },
+    {
+      "question": "When will a credit card reversal reach me?",
+      "rank": 1
+    },
+    {
+      "question": "What causes ERR-5043?",
+      "rank": 1
+    },
+    {
+      "question": "When can I try again after ERR-5025?",
+      "rank": 2
+    },
+    {
+      "question": "What proof do I need for a replacement security key?",
+      "rank": 1
+    },
+    {
+      "question": "How much annual time off do full-time workers earn?",
+      "rank": 1
+    },
+    {
+      "question": "How often can employees work remotely?",
+      "rank": 1
+    },
+    {
+      "question": "Where should staff send trip expenses?",
+      "rank": 2
+    },
+    {
+      "question": "Do contractors get paid time off?",
+      "rank": 1
+    },
+    {
+      "question": "Who authorizes contractors to work from home?",
+      "rank": 1
+    },
+    {
+      "question": "How do freelancers claim trip expenses?",
+      "rank": 1
+    },
+    {
+      "question": "Where do I leave my bike in London?",
+      "rank": 1
+    },
+    {
+      "question": "What color badge do London visitors wear?",
+      "rank": 1
+    },
+    {
+      "question": "When does the London front desk shut?",
+      "rank": 1
+    },
+    {
+      "question": "Where can I park my bicycle in Paris?",
+      "rank": 1
+    },
+    {
+      "question": "Which pass do Paris visitors receive?",
+      "rank": 1
+    },
+    {
+      "question": "When does the Paris front desk open?",
+      "rank": 1
+    },
+    {
+      "question": "How fast does enterprise support acknowledge urgent outages?",
+      "rank": 1
+    },
+    {
+      "question": "When is an enterprise invoice due?",
+      "rank": 1
+    },
+    {
+      "question": "What is the enterprise early termination penalty?",
+      "rank": 1
+    },
+    {
+      "question": "How long does starter support take to reply?",
+      "rank": 1
+    },
+    {
+      "question": "When will my starter plan renew?",
+      "rank": 1
+    },
+    {
+      "question": "Is there a fee to end the starter plan?",
+      "rank": 1
+    },
+    {
+      "question": "What is AC-710 used for?",
+      "rank": 1
+    },
+    {
+      "question": "Which component does AC-701 replace?",
+      "rank": 1
+    },
+    {
+      "question": "How long is the cable supplied with AC-711?",
+      "rank": 1
+    },
+    {
+      "question": "How long do I have to send back an unopened order?",
+      "rank": 1
+    },
+    {
+      "question": "How will I get shipment tracking details?",
+      "rank": 1
+    },
+    {
+      "question": "What should I do if my package arrives broken?",
+      "rank": 1
+    },
+    {
+      "question": "How many physical keys are needed for production?",
+      "rank": null
+    },
+    {
+      "question": "How frequently are administrator accounts reviewed?",
+      "rank": 1
+    },
+    {
+      "question": "Where do I send suspicious email?",
+      "rank": null
+    },
+    {
+      "question": "What is the first step to recover the orders database?",
+      "rank": 1
+    },
+    {
+      "question": "When is orders database maintenance?",
+      "rank": 1
+    },
+    {
+      "question": "At what disk threshold should storage be paged?",
+      "rank": 1
+    },
+    {
+      "question": "How much can engineers spend on education?",
+      "rank": 1
+    },
+    {
+      "question": "What documents are required to claim exam costs?",
+      "rank": 1
+    },
+    {
+      "question": "Who approves attending a conference?",
+      "rank": null
+    },
+    {
+      "question": "How much can I spend on food during a domestic trip?",
+      "rank": 1
+    },
+    {
+      "question": "When can I book premium economy?",
+      "rank": null
+    },
+    {
+      "question": "What nightly hotel rate needs approval?",
+      "rank": 1
+    }
+  ]
+}

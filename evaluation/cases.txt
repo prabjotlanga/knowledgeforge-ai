@@ -1,0 +1,79 @@
+atlas
+Releases|Atlas production releases happen on Thursday mornings. Emergency fixes bypass the weekly window.|Thursday mornings|When can I ship a normal Atlas update?
+Rollback|The incident commander must authorize an Atlas rollback. Log the decision in the incident timeline.|incident commander|Who can approve reverting Atlas?
+Storage|Atlas snapshots remain in cold storage for 35 days before automatic deletion.|35 days|How long do we keep Atlas backups?
+
+orion
+Releases|Orion publishes production builds on Tuesday evenings after integration tests pass.|Tuesday evenings|Which day is Orion deployed?
+Rollback|Orion rollbacks require consent from the release engineer. Reverting a canary requires no consent.|release engineer|Who signs off on an Orion rollback?
+Storage|Orion snapshots expire after 14 days. Copies are encrypted in transit.|14 days|When are Orion snapshots removed?
+
+payments
+Gateway|ERR-5042 means the merchant certificate expired. Renew it and recycle the payment worker.|merchant certificate|How do I resolve ERR-5042?
+Retries|ERR-5024 indicates a payment gateway timeout. Retry after 90 seconds with the same request ID.|90 seconds|How long should I wait after ERR-5024?
+Refunds|Card refunds settle within seven business days. Weekends are excluded.|seven business days|When will a credit card reversal reach me?
+
+identity
+Gateway|ERR-5043 signals a stale signing key. Refresh the identity gateway key set before retrying.|stale signing key|What causes ERR-5043?
+Retries|ERR-5025 means too many failed login attempts. The lockout lasts 15 minutes.|15 minutes|When can I try again after ERR-5025?
+Recovery|Lost security keys can be replaced at the service desk with photo identification.|photo identification|What proof do I need for a replacement security key?
+
+employees
+Vacation|Full-time staff accrue twenty paid vacation days per year. Unused leave expires in March.|twenty paid|How much annual time off do full-time workers earn?
+Remote work|Employees may work from home three days each week with supervisor approval.|three days|How often can employees work remotely?
+Travel|Employees submit travel receipts through Cedar within ten days of returning.|Cedar|Where should staff send trip expenses?
+
+contractors
+Vacation|Contractors receive no paid vacation. Notify the project lead before taking unpaid leave.|no paid vacation|Do contractors get paid time off?
+Remote work|Contractors need written client permission to work outside the office.|written client permission|Who authorizes contractors to work from home?
+Travel|Contractors attach travel receipts to their monthly invoices. Staff expense tools are unavailable.|monthly invoices|How do freelancers claim trip expenses?
+
+london
+Parking|The London office offers bicycle parking in the east courtyard. Motor vehicles use the public garage.|east courtyard|Where do I leave my bike in London?
+Visitors|Guests in London must register with reception and wear a blue badge.|blue badge|What color badge do London visitors wear?
+Hours|London reception closes at 18:30 on weekdays and remains closed on weekends.|18:30|When does the London front desk shut?
+
+paris
+Parking|At the Paris office, bicycles belong in the basement racks near the elevator.|basement racks|Where can I park my bicycle in Paris?
+Visitors|Paris guests collect a green badge from security and return it on departure.|green badge|Which pass do Paris visitors receive?
+Hours|Paris reception opens at 08:15 every weekday except public holidays.|08:15|When does the Paris front desk open?
+
+enterprise
+Support|Enterprise clients receive an initial response to critical incidents within 30 minutes.|30 minutes|How fast does enterprise support acknowledge urgent outages?
+Billing|Enterprise invoices are payable within 60 calendar days by bank transfer.|60 calendar days|When is an enterprise invoice due?
+Cancellation|Ending an enterprise agreement early incurs a fee of $2,500 unless waived by legal.|$2,500|What is the enterprise early termination penalty?
+
+starter
+Support|Starter customers receive assistance by email within two working days. Phone calls are excluded.|two working days|How long does starter support take to reply?
+Billing|Starter subscriptions renew on the first of each month by credit card.|first of each month|When will my starter plan renew?
+Cancellation|Starter users can cancel without penalty through the account portal.|without penalty|Is there a fee to end the starter plan?
+
+inventory
+Item AC-710|AC-710 is a waterproof enclosure rated for outdoor installations. Order through facilities.|waterproof enclosure|What is AC-710 used for?
+Item AC-701|AC-701 is a replacement fan for the indoor controller. Disconnect power before fitting.|replacement fan|Which component does AC-701 replace?
+Item AC-711|AC-711 ships with a two metre power cable and mounting screws.|two metre|How long is the cable supplied with AC-711?
+
+shipping
+Returns|Unopened items may be returned for a refund within 28 days of delivery.|28 days|How long do I have to send back an unopened order?
+Tracking|A tracking link arrives by SMS when the parcel leaves the warehouse.|SMS|How will I get shipment tracking details?
+Damage|Photograph the damaged packaging and contact dispatch within 48 hours.|48 hours|What should I do if my package arrives broken?
+
+security
+Access|Production access requires two hardware keys and manager approval. Shared accounts are prohibited.|two hardware keys|How many physical keys are needed for production?
+Audits|Security reviews privileged accounts every quarter. Dormant accounts are disabled.|every quarter|How frequently are administrator accounts reviewed?
+Incidents|Report suspected phishing to the abuse mailbox and preserve original headers.|abuse mailbox|Where do I send suspicious email?
+
+database
+Recovery|Restore the orders database from the latest consistent snapshot before replaying transaction logs.|consistent snapshot|What is the first step to recover the orders database?
+Maintenance|The orders database is patched on the second Sunday of every month.|second Sunday|When is orders database maintenance?
+Capacity|Page the storage team when free disk space falls below twelve percent.|twelve percent|At what disk threshold should storage be paged?
+
+training
+Budget|Each engineer has an annual learning allowance of $1,200 for books and courses.|$1,200|How much can engineers spend on education?
+Certification|Passed exams qualify for reimbursement with a score report and receipt.|score report|What documents are required to claim exam costs?
+Conferences|Conference attendance requires director authorization before booking flights.|director authorization|Who approves attending a conference?
+
+expenses
+Meals|The daily meal limit for domestic travel is $65 including tips.|$65|How much can I spend on food during a domestic trip?
+Flights|Book economy seats for flights under six hours. Longer journeys qualify for premium economy.|six hours|When can I book premium economy?
+Lodging|Hotel stays above $210 per night require advance finance approval.|$210|What nightly hotel rate needs approval?

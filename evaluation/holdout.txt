@@ -1,0 +1,16 @@
+atlas.md|35 days|After how many days does Atlas purge its archived copies?
+orion.md|release engineer|Whose permission do I need to undo a full Orion deployment?
+payments.md|merchant certificate|What should a merchant renew if payments fail with ERR-5042?
+identity.md|photo identification|I lost my login key. What do I have to show at the help desk?
+employees.md|three days|Can a salaried employee telecommute every day of the week?
+contractors.md|monthly invoices|Should contractors use the employee system to file travel claims?
+london.md|blue badge|I'm a guest at the London branch. What do I need to wear?
+paris.md|08:15|How early can visitors check in at Paris reception on Monday?
+enterprise.md|60 calendar days|How many days do enterprise customers have to pay?
+starter.md|first of each month|Which day is the starter subscription charged to my card?
+inventory.md|replacement fan|What is inside the AC-701 box?
+shipping.md|48 hours|Is it too late to report transit damage after three days?
+security.md|every quarter|How often does security check elevated permissions?
+database.md|consistent snapshot|Do we replay the logs before or after restoring orders?
+training.md|score report|Will a receipt alone get my certification fee refunded?
+expenses.md|$210|How expensive can a room be before finance has to sign off?
