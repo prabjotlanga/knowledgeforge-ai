@@ -2,7 +2,7 @@
 
 Ask questions about PDFs, Markdown and text files. Expand a citation to check the original passage and page.
 
-[Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Analytics](#analytics) · [Troubleshooting](#troubleshooting)
+[Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Observability](#observability) · [Troubleshooting](#troubleshooting)
 
 ## Architecture
 
@@ -164,7 +164,23 @@ Skip login if already authenticated. The launcher temporarily indexes Atlas, che
 
 For another authorized identity, verify it with STS, then set `BEDROCK_MODEL_ID=us.amazon.nova-lite-v1:0` in your environment and run the uvicorn command above. This skips the guided check. Index documents again when switching modes.
 
-## Analytics
+## Observability
+
+**Where did the time go?** Open **Analytics**, scroll to **Request traces**, and click the short ID in the rightmost column. On a narrow screen, scroll the table horizontally. If you see only **Legacy** rows, ask a new question and refresh Analytics. Requests recorded before tracing was added only have summary metrics.
+
+![KnowledgeForge dashboard with request volume, token usage, latency percentiles, costs and feedback](docs/analytics.jpg)
+
+*Both screenshots use synthetic events in an isolated database. The figures illustrate the interface and do not represent production traffic or benchmark results.*
+
+### Reading a request trace
+
+![Request waterfall showing 221 ms for retrieval and 1.72 seconds for the model request](docs/request-trace.jpg)
+
+In this example, the model request accounts for **1.72 of 1.98 seconds**. Retrieval takes **221 ms**, including **214 ms** of reranking. Adding those last two numbers together would double-count reranking. For a slow answer, compare the model request with retrieval first, then inspect the individual search stages.
+
+[FastAPI](app.py) assigns a random request ID to each chat and upload. [Retrieval](retrieval.py) records stage offsets and durations. [Telemetry](telemetry.py) stores the event in SQLite, and the [dashboard](static/analytics.js) reads the analytics API to render charts and waterfalls. Feedback attaches to the same ID.
+
+### Analytics
 
 Choose **Analytics** next to **Chat** on either the [Mantle app](http://127.0.0.1:8001/#analytics) or [offline demo](http://127.0.0.1:8000/#analytics). Upload a file and ask a question to populate the dashboard. No additional service or build step is required. The browser loads [Chart.js 4.5.1](static/Chart-LICENSE.md) locally.
 
@@ -181,7 +197,7 @@ The dashboard shows the current mode across sessions. Select the last 24 hours, 
 
 [Telemetry](telemetry.py) stores numeric measurements, timestamps, mode and action in `.data/analytics.sqlite3` under the configured index directory. The analytics database excludes prompts, responses, filenames, chunks and credentials. Chroma separately retains indexed documents. Rows older than 30 days are pruned on the next recorded request. Startup checks, dashboard reads and activity before installation are excluded. Existing history is migrated in place. Older requests show as Legacy without a waterfall.
 
-**Request traces** lists 20 events per page. Filter by chat, upload, errors or rated chats. These filters apply to the table only. Select a trace ID to inspect its model, HTTP status, provider status, token counts, estimated cost and timing waterfall. Hover a stage for its start offset. Retrieval total contains vector search, BM25, rank fusion and reranking. Nested durations overlap. Uploads show parsing and indexing. A request rejected before processing may have no spans. Error categories include authentication, permissions, throttling, timeouts and document parsing.
+The **Request traces** table lists 20 events per page. Filter by chat, upload, errors or rated chats. These filters apply to the table only. Select a trace ID to inspect its model, HTTP status, provider status, token counts, estimated cost and timing waterfall. Hover a stage for its start offset. Retrieval total contains vector search, BM25, rank fusion and reranking. Nested durations overlap. Uploads show parsing and indexing. A request rejected before processing may have no spans. Error categories include authentication, permissions, throttling, timeouts and document parsing.
 
 Choose **Helpful** or **Not helpful** below a reply. Optionally pick a reason, change your rating or click the selected button to remove it. The helpful percentage counts rated chats only. Feedback stores one fixed category per random request ID. The dashboard excludes free text and raw exception messages.
 

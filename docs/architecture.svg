@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="562" viewBox="0 0 1120 562" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="774" viewBox="0 0 1120 774" role="img" aria-labelledby="title desc">
 <title id="title">KnowledgeForge AI • Bedrock Mantle architecture</title>
-<desc id="desc">The browser talks to FastAPI on the same Mac. FastAPI retrieves local ChromaDB passages and signs a request to Amazon Bedrock Mantle in Oregon. IAM controls inference access. GPT-OSS 20B returns an answer and token counts.</desc>
+<desc id="desc">The browser talks to FastAPI on the same Mac. FastAPI retrieves local ChromaDB passages and signs a request to Amazon Bedrock Mantle in Oregon. IAM controls inference access. GPT-OSS 20B returns an answer and token counts. FastAPI writes local request timings and usage to SQLite. Chart.js displays the metrics and trace waterfall.</desc>
 <style>text{font-family:Arial,Helvetica,sans-serif;font-size:19px;fill:#44536a}.head{font-size:22px;font-weight:bold;fill:#192540}.scope{font-size:18px;font-weight:bold;letter-spacing:1.4px}.edge{stroke:#59697e;stroke-width:2.4;fill:none;marker-end:url(#end)}.box{fill:#fff;stroke:#cad2e1;stroke-width:1.5}.label{font-weight:bold;fill:#34435d;font-size:18px}</style>
 <defs><marker id="end" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse"><path d="M1 1L7 4L1 7Z" fill="#59697e"/></marker></defs>
-<rect width="1120" height="562" fill="white" rx="18"/>
+<rect width="1120" height="774" fill="white" rx="18"/>
 <rect x="18" y="18" width="457" height="526" rx="16" fill="#f5f4ff" stroke="#c5bff3"/>
 <rect x="714" y="18" width="388" height="526" rx="16" fill="#f4f8fc" stroke="#b8c9da"/>
 <text x="46" y="59" class="scope" style="fill:#5941ba">LOCAL MAC</text>
@@ -21,11 +21,11 @@
 <path d="M80 276L62 296L80 316M104 276L122 296L104 316M98 272L86 320"/>
 <ellipse cx="92" cy="453" rx="23" ry="8"/><path d="M69 453v34c0 11 46 11 46 0v-34M69 470c0 11 46 11 46 0"/>
 </g>
-<text x="142" y="122" class="head">Browser</text><text x="142" y="150">Chat, citations and token usage</text>
-<text x="142" y="274" class="head">FastAPI</text><text x="142" y="303">MiniLM + BM25 search</text><text x="142" y="329">Check citation numbers</text>
+<text x="142" y="122" class="head">Browser</text><text x="142" y="150">Chat, citations and feedback</text>
+<text x="142" y="274" class="head">FastAPI</text><text x="142" y="303">MiniLM + BM25 search</text><text x="142" y="329">Rank fusion and reranking</text>
 <text x="142" y="463" class="head">ChromaDB</text><text x="142" y="492">Hybrid vectors and passages</text>
 <path class="edge" marker-start="url(#end)" d="M92 179V233"/><text x="142" y="212">Upload or ask a question</text>
-<path class="edge" marker-start="url(#end)" d="M92 359V417"/><text x="142" y="394">Filter by @file and rerank</text>
+<path class="edge" marker-start="url(#end)" d="M92 359V417"/><text x="142" y="394">Filter passages by @file</text>
 <rect class="box" x="737" y="82" width="342" height="92" rx="12"/>
 <g transform="translate(755 101) scale(0.68)"><g stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
         <g fill="#DD344C">
@@ -50,5 +50,20 @@
 <path d="M755 346H1061" stroke="#d8e1eb"/>
 <text x="908" y="389" text-anchor="middle" class="head">GPT-OSS 20B</text><text x="908" y="421" text-anchor="middle">Generate a cited answer</text>
 <path class="edge" d="M451 258H732"/><path class="edge" d="M736 339H455"/>
-<g text-anchor="middle"><text x="594" y="187" class="label">Signed request</text><text x="594" y="215">Question and up to</text><text x="594" y="239">five passages</text>
-<text x="594" y="372" class="label">Model response</text><text x="594" y="400">Answer and token</text><text x="594" y="424">counts</text></g></svg>
+<g text-anchor="middle"><text x="594" y="187" class="label">Signed request</text><text x="594" y="215">Question, filenames,</text><text x="594" y="239">up to five passages</text>
+<text x="594" y="372" class="label">Model response</text><text x="594" y="400">Answer, citations</text><text x="594" y="424">and token counts</text></g><rect x="18" y="574" width="1084" height="182" rx="16" fill="#effaf8" stroke="#a3d6ca"/>
+<path class="edge" stroke-dasharray="6 4" d="M43 297H30V557H348V630"/>
+<text x="46" y="612" class="scope" style="fill:#116858">LOCAL OBSERVABILITY</text>
+<text x="1074" y="612" text-anchor="end">No prompts, answers or filenames in analytics</text>
+<rect class="box" x="43" y="637" width="310" height="96" rx="12"/>
+<rect class="box" x="405" y="637" width="310" height="96" rx="12"/>
+<rect class="box" x="767" y="637" width="310" height="96" rx="12"/>
+<path class="edge" d="M357 685H399"/><path class="edge" d="M719 685H761"/>
+<g text-anchor="middle">
+<text class="head" x="198" y="674">FastAPI middleware</text>
+<text x="198" y="706">Timings, status and usage</text>
+<text class="head" x="560" y="674">SQLite history</text>
+<text x="560" y="706">30 days of events and ratings</text>
+<text class="head" x="922" y="674">Analytics API + Chart.js</text>
+<text x="922" y="706">Traces, cost and latency</text>
+</g></svg>
