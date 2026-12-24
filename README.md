@@ -168,22 +168,28 @@ For another authorized identity, verify it with STS, then set `BEDROCK_MODEL_ID=
 
 Choose **Analytics** next to **Chat** on either the [Mantle app](http://127.0.0.1:8001/#analytics) or [offline demo](http://127.0.0.1:8000/#analytics). Upload a file and ask a question to populate the dashboard. No additional service or build step is required. The browser loads [Chart.js 4.5.1](static/Chart-LICENSE.md) locally.
 
-The dashboard shows the current mode across sessions. Select the last 24 hours, 7 days or 30 days. Charts use hourly buckets for 24 hours and rolling 24-hour buckets for longer ranges. The dashboard refreshes every 30 seconds while visible. The API is `GET /api/analytics?days=1` (also accepts 7 or 30).
+The dashboard shows the current mode across sessions. Select the last 24 hours, 7 days or 30 days. Charts use hourly buckets for 24 hours and rolling 24-hour buckets for longer ranges. Turn **Auto · 30s** on or off to control refresh while visible. Refresh pauses while a trace is open. The API is `GET /api/analytics?days=1` (also accepts 7 or 30).
 
 | Metric | Interpretation |
 |---|---|
 | Chat success | Share of chat responses below HTTP 400, including searches with no matches |
-| P95 latency | 95th percentile of server-side chat duration, including failed requests |
+| P50, P95 and P99 | Nearest-rank percentiles of server-side chat duration, including failed requests |
 | Stage timing | Average time for each stage across requests that reached it |
 | Queries with matches | Share of completed retrievals with at least one passage |
 | Valid citation IDs | Model responses with in-range citation numbers. This does not measure factual accuracy. |
 | Reported tokens | Provider counts for chat and uploads. A plus sign indicates incomplete data. Local MiniLM runs do not generate AWS embedding tokens. |
 
-[Telemetry](telemetry.py) stores numeric measurements, timestamps, mode and action in `.data/analytics.sqlite3` under the configured index directory. The analytics database excludes prompts, responses, filenames, chunks and credentials. Chroma separately retains indexed documents. Rows older than 30 days are pruned on the next recorded request. Startup checks, dashboard reads and activity before installation are excluded. The latest 20 requests include the final Mantle error status when available.
+[Telemetry](telemetry.py) stores numeric measurements, timestamps, mode and action in `.data/analytics.sqlite3` under the configured index directory. The analytics database excludes prompts, responses, filenames, chunks and credentials. Chroma separately retains indexed documents. Rows older than 30 days are pruned on the next recorded request. Startup checks, dashboard reads and activity before installation are excluded. Existing history is migrated in place. Older requests show as Legacy without a waterfall.
+
+**Request traces** lists 20 events per page. Filter by chat, upload, errors or rated chats. These filters apply to the table only. Select a trace ID to inspect its model, HTTP status, provider status, token counts, estimated cost and timing waterfall. Hover a stage for its start offset. Retrieval total contains vector search, BM25, rank fusion and reranking. Nested durations overlap. Uploads show parsing and indexing. A request rejected before processing may have no spans. Error categories include authentication, permissions, throttling, timeouts and document parsing.
+
+Choose **Helpful** or **Not helpful** below a reply. Optionally pick a reason, change your rating or click the selected button to remove it. The helpful percentage counts rated chats only. Feedback stores one fixed category per random request ID. The dashboard excludes free text and raw exception messages.
 
 ## Token usage and estimated cost
 
-Mantle reports input and output tokens. Its cost field displays **Unavailable** because the app has no Mantle price configured. Cost estimates below apply only to the Titan and Nova configuration.
+GPT-OSS 20B estimates use standard Mantle rates of $0.07 per million input tokens and $0.30 per million output tokens. See the AWS price lists for [Oregon](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-west-2/index.csv) and [Virginia](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.csv). Estimates exclude discounts, taxes and unpriced requests. Older events are never retroactively priced. The dashboard counts excluded requests separately. See AWS billing for actual charges.
+
+The following example uses Titan and Nova.
 
 The meter updates when each request finishes. It uses Titan's `inputTextTokenCount` and Nova's `usage.inputTokens` and `usage.outputTokens`. New chat clears messages while keeping usage. Reloading resets the tab's totals. The tracker excludes other tabs, startup checks and unrelated AWS activity.
 
@@ -194,7 +200,7 @@ The meter updates when each request finishes. It uses Titan's `inputTextTokenCou
 | Titan V2 question embedding | 0.02 | 50 | 0.000001 |
 | **Example question** | | **2,550** | **0.000241** |
 
-Uploads add embedding costs separately. The API calculates in integer nanodollars. Missing counts or unsupported model pricing make the estimate unavailable. These example US on-demand rates are fixed in [app.py](app.py). Check [AWS pricing](https://aws.amazon.com/bedrock/pricing/) before relying on the estimate for budgeting.
+Titan uploads add embedding costs separately. Mantle and offline embeddings run locally. The API calculates in integer nanodollars. Missing counts or unsupported model pricing make the estimate unavailable. These example US on-demand rates are fixed in [app.py](app.py). Check [AWS pricing](https://aws.amazon.com/bedrock/pricing/) before relying on the estimate for budgeting.
 
 ## How retrieval works
 

@@ -34,6 +34,7 @@ def generate(question, evidence, meter):
                              headers={"Content-Type": "application/json"})
         credentials = boto3.Session().get_credentials()
         if credentials is None:
+            meter.error = "Authentication"
             raise HTTPException(503, "Sign in using the knowledgeforge AWS profile.")
         SigV4Auth(credentials.get_frozen_credentials(), "bedrock-mantle", region).add_auth(request)
         return httpx.post(url, headers=dict(request.headers), content=request.data, timeout=60)
@@ -57,6 +58,12 @@ def generate(question, evidence, meter):
         meter.add("input", usage.get("prompt_tokens"))
         meter.add("output", usage.get("completion_tokens"))
         return result["choices"][0]["message"]["content"] or ""
+    except httpx.TimeoutException as exc:
+        meter.error = "Timeout"
+        raise HTTPException(504, "Mantle request timed out.") from exc
+    except httpx.RequestError as exc:
+        meter.error = "Network"
+        raise HTTPException(502, "Mantle connection failed.") from exc
     except (httpx.HTTPError, ValueError, IndexError, KeyError, TypeError) as exc:
         meter.complete = False
         raise HTTPException(502, "Could not read Mantle response.") from exc

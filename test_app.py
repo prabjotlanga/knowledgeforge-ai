@@ -72,7 +72,7 @@ def test_mantle_local_search(client, monkeypatch):
     post.assert_not_called()
     res = client.post("/chat",json={"question":"When does Atlas deploy?"})
     assert res.json()["answer"] == "Thursday [1]"
-    assert usage(res) == dict(input=64, output=5, embedding=0, complete=True, nanoUSD=None)
+    assert usage(res) == dict(input=64, output=5, embedding=0, complete=True, nanoUSD=5980)
     assert post.call_args.args[0].endswith(".api.aws/v1/chat/completions")
     monkeypatch.setenv("AWS_PROFILE", "knowledgeforge")
     refresh = Mock(return_value=Mock(returncode=0, stdout="arn:aws:iam::123456789012:user/knowledgeforge-dev"))
@@ -90,6 +90,12 @@ def test_mantle_local_search(client, monkeypatch):
     post.reset_mock()
     assert client.post("/chat",json={"question":"Atlas"}).status_code == 502
     assert post.call_count == 1
+    post.side_effect = app.httpx.ReadTimeout("test timeout")
+    assert client.post("/chat", json={"question":"Atlas"}).status_code == 504
+    latest = client.get("/api/analytics?scope=errors").json()["recent"]
+    assert latest[0]["category"] == "Timeout" and latest[0]["cost"] is None
+    assert latest[1]["category"] == "Authentication"
+    assert any(k == "inference_ms" and failed for k, _, _, failed in latest[0]["spans"])
 
 
 def test_document_removal(client):
@@ -195,6 +201,7 @@ def test_history_window(client, monkeypatch):
     usage.cited = True
     usage.passages = 2
     for age in [31, 4, 2, 0]:
+        usage.trace_id = app.uuid4().hex
         now = 1800000000 - age * 86400
         telemetry.record("mantle", "chat", 200, 100, usage)
     for days, expected in [(1,1),(7,3),(30,3)]:
@@ -300,3 +307,77 @@ def test_rerank_pool_and_mentions(client, monkeypatch):
     assert len(pool) == 20 and len(sources) == 5
     assert [s["file"] for s in sources[:2]] == ["one.md", "two.md"]
     assert sources[1]["excerpt"] == pool[-1]
+
+
+def test_trace_feedback_and_privacy(client):
+    import telemetry
+    client.post("/upload", files={"file": ("confidential.md", b"Secret Atlas content")}).raise_for_status()
+    result = client.post("/chat", json={"question": "Atlas"})
+    trace = result.headers["X-Trace-ID"]
+    assert trace == result.json()["trace_id"]
+    url = "/api/feedback/" + trace
+    for rating in ["Helpful", "Unhelpful", "Wrong citation"]:
+        client.put(url, json={"rating": rating}).raise_for_status()
+    report = client.get("/api/analytics?scope=rated").json()
+    assert report["feedback"] == {"Wrong citation": 1}
+    assert report["matched"] == 1
+    row = report["recent"][0]
+    assert {s[0] for s in row["spans"]} >= {"embed_ms", "search_ms", "vector_ms", "bm25_ms", "fusion_ms", "rerank_ms"}
+    assert all(0 <= start <= start+duration <= row["duration"] for _, start, duration, _ in row["spans"])
+    assert client.put(url, json={"rating": "free text"}).status_code == 422
+    assert client.put("/api/feedback/missing", json={"rating": "Slow"}).status_code == 404
+    assert not telemetry.feedback("mantle", trace, "Helpful")
+    client.put(url, json={"rating": None}).raise_for_status()
+    assert client.get("/api/analytics?scope=rated").json()["matched"] == 0
+    with telemetry.database() as db:
+        dump = " ".join(db.iterdump())
+    assert all(x not in dump for x in ("confidential", "Secret Atlas", "free text"))
+
+
+def test_percentiles_errors_and_paging(client):
+    import app
+    import telemetry
+    for n in range(1, 101):
+        meter = app.Meter()
+        meter.upstream = 429 if n == 1 else 200
+        telemetry.record("offline", "chat", 502 if n == 1 else 200, n, meter)
+    data = client.get("/api/analytics?page=2").json()
+    assert (data["p50"], data["p95"], data["p99"]) == (50, 95, 99)
+    assert (data["pages"], data["recent"][0]["duration"]) == (5, 80)
+    assert data["categories"] == {"Throttling": 1}
+    assert client.get("/api/analytics?scope=errors").json()["matched"] == 1
+    assert client.get("/api/analytics?scope=invalid").status_code == 422
+
+
+def test_old_analytics_migration(client):
+    import telemetry
+    import time
+    with telemetry.database() as db:
+        db.execute("""CREATE TABLE old AS SELECT ts,mode,action,status,duration,input,output,
+            embedding,complete,cost,passages,cited,upstream,embed_ms,search_ms,inference_ms FROM events""")
+        db.execute("DROP TABLE events")
+        db.execute("ALTER TABLE old RENAME TO events")
+        db.execute("INSERT INTO events VALUES (?, 'offline','chat',200,7,1,2,0,1,NULL,1,NULL,NULL,2,3,NULL)", (int(time.time()),))
+    client.post("/chat", json={"question":"Atlas"})
+    data = client.get("/api/analytics").json()
+    assert data["chats"] == 2 and data["unpriced"] == 1
+    assert data["recent"][1]["spans"] == [] and data["stages"]["search_ms"] == 3
+
+
+def test_mantle_trace_and_failure(client, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "model", app.mantle.MODEL)
+    monkeypatch.setattr(app, "use_mantle", True)
+    client.post("/upload", files={"file": ("atlas.md", b"Atlas deploys Thursday")})
+    def generate(question, context, meter):
+        meter.add("input", 100)
+        meter.add("output", 20)
+        return "Thursday [1]"
+    monkeypatch.setattr(app.mantle, "generate", generate)
+    client.post("/chat", json={"question": "Atlas"}).raise_for_status()
+    report = client.get("/api/analytics").json()
+    assert report["cost"] == 13000
+    assert {"inference_ms", "prompt_ms", "citation_ms"} <= set(report["stages"])
+    monkeypatch.setattr(app.mantle, "generate", Mock(side_effect=app.HTTPException(502, "hidden")))
+    assert client.post("/chat", json={"question": "Atlas"}).status_code == 502
+    assert client.get("/api/analytics").json()["categories"] == {"Model request": 1}

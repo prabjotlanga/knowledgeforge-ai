@@ -88,7 +88,7 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 <div class="bar" id="bar"></div>
 <div id="rows"></div>
 <div class="row cost">Est. cost <strong id="cost">$0.000000</strong></div>
-<details><summary>How usage is calculated</summary><p style="color:inherit;margin-top:8px">This tab since page load, including uploads and new chats. Updated after each response. Estimated USD per million tokens for Nova Lite input $0.06, output $0.24 and Titan V2 embeddings $0.02. Offline search uses no AWS tokens. Mantle shows token counts only. Refresh resets totals.</p></details>
+<details><summary>How usage is calculated</summary><p style="color:inherit;margin-top:8px">This tab since page load, including uploads and new chats. Updated after each response. Estimated USD per million tokens for Nova Lite input $0.06, output $0.24 and Titan V2 embeddings $0.02. Offline search uses no AWS tokens. GPT-OSS 20B Mantle standard input $0.07 and output $0.30 per million tokens. Refresh resets totals.</p></details>
 </section></aside>
 <main>
 <header><button id="menu" data-icon="menu" aria-label="Documents and usage"></button><nav id="views" aria-label="Workspace"><a href="#chat" id="chatView">Chat</a><a href="#analytics" id="analyticsView"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 16V9M10 16V4M16 16V7"/></svg>Analytics</a></nav><span id="mode">Connecting…</span></header>
@@ -114,7 +114,7 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 <div class="top">
 <div><h1>Analytics</h1><p id="updated" role="status">Loading request history…</p></div>
 <div class="controls"><select id="period" aria-label="Time range"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
-<button id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 3v7h-7"/></svg>Refresh</button></div>
+<label class="auto"><input id="live" type="checkbox" checked> Auto · 30s</label><button id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 3v7h-7"/></svg>Refresh</button></div>
 </div>
 <p id="empty" class="info" hidden>No requests in this period. Ask a question or upload a file in Chat to start tracking activity.</p>
 <div id="stats" class="grid cards"></div>
@@ -123,12 +123,18 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 <div class="plot"><canvas id="traffic" role="img" aria-label="Chat requests and errors by time"></canvas></div></div>
 <div class="panel"><div class="head"><h2>Token usage</h2><div class="key"><span><i style="background:#7055ed"></i>Input</span><span><i style="background:#13a998"></i>Output</span><span><i style="background:#e79b36"></i>Embedding</span></div></div>
 <div class="plot"><canvas id="tokensChart" role="img" aria-label="Reported tokens by time"></canvas></div></div>
+<div class="panel"><h2>Chat latency · P95 (ms)</h2><div class="plot"><canvas id="latencyChart" aria-label="P95 latency over time" role="img"></canvas></div></div>
+<div class="panel"><h2>Estimated cost · USD</h2><div class="plot"><canvas id="costChart" aria-label="Estimated cost over time" role="img"></canvas></div><p id="costNote"></p></div>
 <div class="panel"><h2>Average time by stage</h2><div id="stages"></div></div>
-<div class="panel"><h2>Retrieval and answers</h2><div id="quality"></div></div>
+<div class="panel"><h2>Retrieval and answers</h2><div id="quality"></div><h2 class="subhead">Token breakdown</h2><div id="tokenDetails"></div></div>
+<div class="panel"><h2>Errors · all requests</h2><div id="errorsByType"></div></div>
+<div class="panel"><h2>Response feedback</h2><div id="ratings"></div></div>
 </div>
-<div class="panel"><div class="head"><h2>Recent requests</h2><small>Latest 20 · local time</small></div>
-<div class="table"><table><thead><tr><th>Time</th><th>Action</th><th>HTTP</th><th>Passages</th><th>Tokens</th><th>Duration</th></tr></thead><tbody id="historyRows"></tbody></table></div></div>
-<p class="caption" id="costNote"></p>
+<div class="panel"><div class="head"><h2>Request traces</h2><select id="scope" aria-label="Filter request history"><option value="all">All requests</option><option value="chat">Chats</option><option value="upload">Uploads</option><option value="errors">Errors</option><option value="rated">Rated chats</option></select></div>
+<div class="table"><table><thead><tr><th>Local time</th><th>Action</th><th>HTTP</th><th>Passages</th><th>Tokens</th><th>Est. USD</th><th>Duration</th><th>Trace</th></tr></thead><tbody id="historyRows"></tbody></table></div>
+<div class="head pager"><small id="pageInfo"></small><div class="controls"><button id="prev">← Previous</button><button id="next">Next →</button></div></div></div>
+<dialog id="trace" aria-labelledby="traceTitle"><div class="head"><h2 id="traceTitle">Request trace</h2><button aria-label="Close trace" id="closeTrace">✕</button></div>
+<p id="traceSummary"></p><div id="waterfall"></div><p id="traceUsage"></p></dialog>
 <p class="caption">Local SQLite history · 30 days · No prompts, answers, filenames or document text stored in analytics.</p>
 </div></section>
 </main>
@@ -371,6 +377,7 @@ async function ask(text){
    add(d,'div',s.excerpt);d.open=!cloud
   })
   add(box,'small',stats(u))
+  feedbackControls(box,data.trace_id)
  }catch(e){add(box,'div',e.message);selected=docs;chips();q.value=text;q.oninput()}
  lock(false);bottom();q.focus()
 }

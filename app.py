@@ -1,3 +1,4 @@
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from functools import lru_cache
 import hashlib
@@ -53,6 +54,11 @@ NOVA_IDS = {"us.amazon.nova-lite-v1:0", "amazon.nova-lite-v1:0"}
 
 class Meter:
     def __init__(self):
+        self.started = time.perf_counter()
+        self.trace_id = uuid4().hex
+        self.model = model or "Local MiniLM"
+        self.spans = []
+        self.failed_stage = self.error = None
         self.tokens = {"input": 0, "output": 0, "embedding": 0}
         self.complete = True
         self.times = {}
@@ -69,13 +75,16 @@ class Meter:
         t = self.tokens
         cost = 60*t["input"] + 240*t["output"] + 20*t["embedding"]
         priced = self.complete and (not model or model in NOVA_IDS)
+        if use_mantle:
+            cost = 70*t["input"] + 300*t["output"]
+            priced = self.complete
         return {**t, "complete": self.complete, "nanoUSD": cost if priced else None}
 
 
 @app.middleware("http")
 async def meter_requests(request: Request, call_next):
     request.state.meter = Meter()
-    started = time.perf_counter()
+    started = request.state.meter.started
     status_code = 500
     try:
         response = await call_next(request)
@@ -88,6 +97,7 @@ async def meter_requests(request: Request, call_next):
                 request.state.meter.complete = False
             await asyncio.to_thread(telemetry.record, analytics_mode(), path[1:], status_code,
                                     (time.perf_counter() - started) * 1000, request.state.meter)
+    response.headers["X-Trace-ID"] = request.state.meter.trace_id
     response.headers["X-Usage"] = json.dumps(request.state.meter.report())
     return response
 
@@ -97,6 +107,11 @@ async def meter_requests(request: Request, call_next):
 async def bedrock_error(request: Request, exc):
     request.state.meter.complete = False
     code = exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__
+    request.state.meter.error = {
+        "ThrottlingException": "Throttling", "AccessDeniedException": "Access denied",
+        "ReadTimeoutError": "Timeout", "ConnectTimeoutError": "Timeout",
+        "ModelTimeoutException": "Timeout", "EndpointConnectionError": "Network",
+    }.get(code, "Authentication" if any(k in code for k in ("Token", "Credential", "Login", "Signature")) else "Model request")
     if code == "ThrottlingException":
         return JSONResponse({"detail": "Bedrock throttled this request. Retry later or check model quotas."}, status_code=502)
     if isinstance(exc, ClientError) and "account is currently being verified" in str(exc):
@@ -160,8 +175,20 @@ def analytics_mode():
 
 
 @app.get("/api/analytics")
-def analytics(days: Literal["1", "7", "30"] = "1"):
-    return telemetry.report(analytics_mode(), int(days))
+def analytics(days: Literal["1", "7", "30"] = "1",
+              scope: Literal["all", "chat", "upload", "errors", "rated"] = "all", page: int = 1):
+    return telemetry.report(analytics_mode(), int(days), scope, max(1, page))
+
+
+class Rating(BaseModel):
+    rating: Literal["Helpful", "Incorrect", "Incomplete", "Wrong citation", "Irrelevant", "Unsupported", "Slow", "Unhelpful"] | None
+
+
+@app.put("/api/feedback/{trace_id}")
+def rate(trace_id: str, body: Rating):
+    if not telemetry.feedback(analytics_mode(), trace_id, body.rating):
+        raise HTTPException(404, "Chat request unavailable or expired.")
+    return {"rating": body.rating}
 
 
 @app.get("/status")
@@ -208,56 +235,58 @@ def upload(file: UploadFile, request: Request):
             raise HTTPException(413, f"Maximum file size is {MAX_UPLOAD_MB} MB")
         digest.update(block)
     file.file.seek(0)
-    chunks = []
-    try:
-        if name.lower().endswith(".pdf"):
-            pages = (p.extract_text() or "" for p in PdfReader(file.file).pages)
-        elif name.lower().endswith((".md", ".txt")):
-            pages = [file.file.read().decode()]
-        else:
-            raise ValueError()
-        for page, text in enumerate(pages, 1):
-            passages = (retrieval.split_page(text) if not model or use_mantle else
-                        (text[i:i+1000].strip() for i in range(0, len(text), 850)))
-            for chunk in passages:
-                if chunk:
-                    chunks.append((page, chunk))
-                    if len(chunks) > MAX_DOCUMENT_CHUNKS:
-                        raise HTTPException(413, f"Document exceeds {MAX_DOCUMENT_CHUNKS:,} text chunks. Split it into smaller files.")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(400, "Use a readable PDF or UTF-8 Markdown/text file")
-    if not chunks:
-        raise HTTPException(400, "Use a document with selectable text")
+    with telemetry.stage(request.state.meter, "parse_ms"):
+        chunks = []
+        try:
+            if name.lower().endswith(".pdf"):
+                pages = (p.extract_text() or "" for p in PdfReader(file.file).pages)
+            elif name.lower().endswith((".md", ".txt")):
+                pages = [file.file.read().decode()]
+            else:
+                raise ValueError()
+            for page, text in enumerate(pages, 1):
+                passages = (retrieval.split_page(text) if not model or use_mantle else
+                            (text[i:i+1000].strip() for i in range(0, len(text), 850)))
+                for chunk in passages:
+                    if chunk:
+                        chunks.append((page, chunk))
+                        if len(chunks) > MAX_DOCUMENT_CHUNKS:
+                            raise HTTPException(413, f"Document exceeds {MAX_DOCUMENT_CHUNKS:,} text chunks. Split it into smaller files.")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(400, "Use a readable PDF or UTF-8 Markdown/text file")
+        if not chunks:
+            raise HTTPException(400, "Use a document with selectable text")
 
     key = digest.hexdigest()
     local = not model or use_mantle
     # Stage new boundaries separately so a failed re-upload preserves v1 passages.
     prefix = f"v2-{key}" if local else key
-    with retrieval.lock:
-        retrieval.invalidate()
-        existing = set(index.get(where={"file": name}, include=[])["ids"])
-        added = []
-        try:
-            for start in range(0, len(chunks), 32):
-                batch = chunks[start:start+32]
-                docs = [text for _, text in batch]
-                ids = [f"{prefix}-{start+i}" for i in range(len(batch))]
-                vectors = local_vectors(docs) if local else [embed(t, request.state.meter) for t in docs]
-                index.upsert(ids=ids, documents=docs, embeddings=vectors,
-                             metadatas=[{"file": name, "page": page,
-                                         "encoder": VECTOR_VERSION if local else "titan"} for page, _ in batch])
-                added.extend(i for i in ids if i not in existing)
-        except Exception:
-            # Keep previously indexed copies if a later batch fails.
-            for start in range(0, len(added), 32):
-                index.delete(ids=added[start:start+32])
-            raise
-        if local:
-            legacy = [i for i in existing if i.startswith(key + "-")]
-            for start in range(0, len(legacy), 32):
-                index.delete(ids=legacy[start:start+32])
+    with telemetry.stage(request.state.meter, "index_ms"):
+        with retrieval.lock:
+            retrieval.invalidate()
+            existing = set(index.get(where={"file": name}, include=[])["ids"])
+            added = []
+            try:
+                for start in range(0, len(chunks), 32):
+                    batch = chunks[start:start+32]
+                    docs = [text for _, text in batch]
+                    ids = [f"{prefix}-{start+i}" for i in range(len(batch))]
+                    vectors = local_vectors(docs) if local else [embed(t, request.state.meter) for t in docs]
+                    index.upsert(ids=ids, documents=docs, embeddings=vectors,
+                                 metadatas=[{"file": name, "page": page,
+                                             "encoder": VECTOR_VERSION if local else "titan"} for page, _ in batch])
+                    added.extend(i for i in ids if i not in existing)
+            except Exception:
+                # Keep previously indexed copies if a later batch fails.
+                for start in range(0, len(added), 32):
+                    index.delete(ids=added[start:start+32])
+                raise
+            if local:
+                legacy = [i for i in existing if i.startswith(key + "-")]
+                for start in range(0, len(legacy), 32):
+                    index.delete(ids=legacy[start:start+32])
     return status()
 
 
@@ -279,7 +308,7 @@ def chat(body: Question, request: Request):
     with telemetry.stage(meter, "search_ms"):
         if not model or use_mantle:
             try:
-                sources = retrieval.search(index, body.question, vector, names)
+                sources = retrieval.search(index, body.question, vector, names, meter)
             except (httpx.HTTPError, OSError, ValueError) as exc:
                 raise HTTPException(503, "Local search unavailable. Check the reranker download and cache.") from exc
         else:
@@ -298,7 +327,8 @@ def chat(body: Question, request: Request):
     meter.passages = len(sources)
     answer = "Matching passages" if sources else "No matching passages."
     if model and sources:
-        context = [{"id": i, "file": s["file"], "text": s["excerpt"]} for i,s in enumerate(sources,1)]
+        with telemetry.stage(meter, "prompt_ms"):
+            context = [{"id": i, "file": s["file"], "text": s["excerpt"]} for i,s in enumerate(sources,1)]
         with telemetry.stage(meter, "inference_ms"):
             if use_mantle:
                 answer = mantle.generate(body.question, context, request.state.meter)
@@ -312,8 +342,9 @@ def chat(body: Question, request: Request):
                 for kind in ("input", "output"):
                     request.state.meter.add(kind, usage.get(kind + "Tokens"))
                 answer = "".join(b.get("text","") for b in response["output"]["message"]["content"])
-        ids = re.findall(r"\[(\d+)\]", answer)
-        meter.cited = bool(ids) and all(1 <= int(i) <= len(sources) for i in ids)
-        if not meter.cited:
-            answer = "Insufficient evidence for a cited answer."
-    return {"answer": answer, "sources": sources}
+        with telemetry.stage(meter, "citation_ms"):
+            ids = re.findall(r"\[(\d+)\]", answer)
+            meter.cited = bool(ids) and all(1 <= int(i) <= len(sources) for i in ids)
+            if not meter.cited:
+                answer = "Insufficient evidence for a cited answer."
+    return {"answer": answer, "sources": sources, "trace_id": meter.trace_id}

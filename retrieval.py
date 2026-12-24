@@ -6,6 +6,7 @@ import re
 from threading import RLock
 
 import reranker
+from telemetry import stage
 
 POOL = 20
 LIMIT = 5
@@ -91,11 +92,12 @@ def fuse(*lists):
     return [k for k, _ in scores.most_common(POOL)]
 
 
-def search(store, question, vector, names):
+def search(store, question, vector, names, meter=None):
     global _snapshot
     with lock:
         if _snapshot is None or _snapshot.store is not store:
-            _snapshot = BM25(store)
+            with stage(meter, "lexicon_ms"):
+                _snapshot = BM25(store)
         corpus = _snapshot
         if not corpus.docs:
             return []
@@ -107,21 +109,25 @@ def search(store, question, vector, names):
         if len(codes) == 1 and not names:
             exact = {key for key, _ in corpus.postings.get(codes.pop(), ())}
         for name in names or [None]:
-            hits = store.query(query_embeddings=[vector], n_results=min(POOL, len(corpus.docs)),
-                               where={"file": name} if name else None, include=["distances"])
+            with stage(meter, "vector_ms"):
+                hits = store.query(query_embeddings=[vector], n_results=min(POOL, len(corpus.docs)),
+                                   where={"file": name} if name else None, include=["distances"])
             dense = hits["ids"][0]
-            lexical = corpus.rank(question, name)
+            with stage(meter, "bm25_ms"):
+                lexical = corpus.rank(question, name)
             strong.update(k for k, d in zip(dense, hits["distances"][0]) if d <= 1.36)
             if exact is not None:
                 dense = [k for k in dense if k in exact]
                 lexical = [k for k in lexical if k in exact] or sorted(exact)[:POOL]
-            groups.append(fuse(dense, lexical))
+            with stage(meter, "fusion_ms"):
+                groups.append(fuse(dense, lexical))
         # Round-robin candidate slots keep each @mention represented.
         keys = [k for row in zip_longest(*groups) for k in row if k is not None][:POOL]
         candidates = [corpus.docs[k] for k in keys]
     if not candidates:
         return []
-    scores = reranker.scores(question, [c["excerpt"] for c in candidates])
+    with stage(meter, "rerank_ms"):
+        scores = reranker.scores(question, [c["excerpt"] for c in candidates])
     # Keep semantic matches even when the cross-encoder underrates a paraphrase.
     ranked = [corpus.docs[k] for score, k in sorted(zip(scores, keys), key=lambda x: -x[0])
               if names or exact is not None or k in strong or score >= -5]
