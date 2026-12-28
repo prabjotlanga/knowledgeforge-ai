@@ -1,0 +1,12 @@
+[
+  ["Atlas deploys on Thursdays.", "Atlas deploys on Thursdays [1]", true],
+  ["The release captain approves the rollback.", "Rollback requires the release captain's approval [1]", true],
+  ["The office closes at 5 pm.", "The office closes at 5 pm [1]", true],
+  ["Orion releases on Tuesdays.", "Orion releases on Tuesdays [1]", true],
+  ["Atlas deploys on Thursdays.", "Atlas deploys on Fridays [1]", false],
+  ["Atlas deploys on Thursdays.", "Atlas never deploys on Thursdays [1]", false],
+  ["Vacation is 20 days per year.", "Vacation is 30 days per year [1]", false],
+  ["Orion releases on Tuesdays.", "Orion releases on Tuesdays [2]", false],
+  ["The office closes at 5 pm.", "The office closes at 5 pm", false],
+  ["Employees receive paid vacation.", "Employees receive paid vacation and unlimited sick leave [1]", false]
+]

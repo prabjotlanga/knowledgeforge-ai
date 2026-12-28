@@ -178,21 +178,29 @@ function feedbackControls(box,id){
   }finally{if(ticket===generation)$('refresh').disabled=false}
  }
  function switchView(){
-  const active=location.hash==='#analytics'
+  const quality=location.hash==='#quality'
+  const active=quality||location.hash==='#analytics'
+  $('operations').hidden=quality
+  $('qualityPage').hidden=!quality
+  $('dashboard').scrollTop=0
   document.body.classList.toggle('analytics',active)
   $('dashboard').hidden=!active
   $('scroll').hidden=active
   document.querySelector('footer').hidden=active
-  $(active?'analyticsView':'chatView').setAttribute('aria-current','page')
-  $(active?'chatView':'analyticsView').removeAttribute('aria-current')
+  for(const view of ['chat','analytics','quality']){
+   const link=$(view+'View')
+   if(view===(quality?'quality':active?'analytics':'chat'))link.setAttribute('aria-current','page')
+   else link.removeAttribute('aria-current')
+  }
   dismiss()
-  if(active)refresh()
+  if(quality)loadQuality()
+  else if(active)refresh()
  }
  $('refresh').onclick=refresh
  $('period').onchange=$('scope').onchange=()=>{page=1;refresh()}
  $('prev').onclick=()=>{page--;refresh()}
  $('next').onclick=()=>{page++;refresh()}
  addEventListener('hashchange',switchView)
- setInterval(()=>{if($('live').checked&&!$('trace').open&&!$('dashboard').hidden&&!document.hidden&&!$('refresh').disabled)refresh()},30000)
+ setInterval(()=>{if(!$('operations').hidden&&$('live').checked&&!$('trace').open&&!$('dashboard').hidden&&!document.hidden&&!$('refresh').disabled)refresh()},30000)
  switchView()
 })()

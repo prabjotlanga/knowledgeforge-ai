@@ -4,12 +4,17 @@ import sys
 from pathlib import Path
 
 
-def check(baseline, run):
-    failed = False
+def regressed(baseline, run):
     if ([r["question"] for r in run["results"]] != [r["question"] for r in baseline["results"]]
             or run["questions"] != baseline["questions"]
             or run["negative_queries"] != baseline["negative_queries"]):
         raise ValueError("Benchmark cases changed. Review the baseline before comparing.")
+    return (any(run[k] < baseline[k] for k in ("hits_at_1", "hits_at_4", "mrr_at_4"))
+            or len(run["false_hits"]) > len(baseline["false_hits"]))
+
+
+def check(baseline, run):
+    failed = regressed(baseline, run)
     print("| Metric | Baseline | Run | Result |\n|---|---:|---:|---|")
     for key in ("hits_at_1", "hits_at_4", "mrr_at_4", "false_hits", "median_ms"):
         old, new = baseline[key], run[key]
@@ -17,7 +22,6 @@ def check(baseline, run):
             old, new = len(old), len(new)
         regression = new > old if key == "false_hits" else new < old
         status = "Info" if key == "median_ms" else "Regression" if regression else "Pass"
-        failed |= status == "Regression"
         print(f"| {key} | {old} | {new} | {status} |")
     return failed
 

@@ -26,6 +26,7 @@ from starlette.datastructures import UploadFile
 import conversation
 import evidence
 import mantle
+import quality
 import retrieval
 import telemetry
 import upload_guard
@@ -39,6 +40,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(quality.router)
 app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
 upload_slots = BoundedSemaphore(2)
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
@@ -358,7 +360,8 @@ def chat(body: Question, request: Request):
     with telemetry.stage(meter, "search_ms"):
         if not model or use_mantle:
             try:
-                sources = retrieval.search(index, query, vector, names, meter)
+                sources = retrieval.search(index, query, vector, names, meter,
+                                           observe=getattr(request.app.state, "observe_ranking", None))
             except (httpx.HTTPError, OSError, ValueError) as exc:
                 raise HTTPException(503, "Local search unavailable. Check the reranker download and cache.") from exc
         else:

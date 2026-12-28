@@ -584,3 +584,117 @@ def test_evidence_failure_withholds_draft(client, monkeypatch):
     monkeypatch.setattr(app.evidence, "supported", Mock(side_effect=ValueError("cache failed")))
     response = client.post("/chat", json={"question": "Atlas"})
     assert response.status_code == 503 and "Unverified statement" not in response.text
+
+
+def sample_quality():
+    import quality
+    report = quality.reference()
+    for suite in report.values():
+        for row in suite["results"]:
+            row["before"] = row["rank"]
+        suite["negatives"] = suite["false_hits"] + ["unused"]*(suite["negative_queries"]-len(suite["false_hits"]))
+    report["decisions"] = [True]*4+[False]*6
+    return report
+
+
+def test_quality_history_isolated(client):
+    import quality
+    import telemetry
+    assert client.get("/api/quality").json()["runs"] == []
+    report = sample_quality()
+    report["development"]["hits_at_4"] -= 1
+    quality.save(report)
+    quality.save(sample_quality())
+    data = client.get("/api/quality").json()
+    new, old = data["runs"]
+    assert old["development"]["regressed"] and not old["holdout"]["regressed"]
+    assert not new["development"]["regressed"]
+    assert new["development"]["results"][0] == [data["reference"]["development"]["results"][0]["rank"]] * 2
+    assert client.get("/api/analytics").json()["recent"] == []
+    assert client.get("/status").json()["chunks"] == 0
+    with telemetry.database() as db:
+        assert "Atlas" not in " ".join(db.iterdump())
+
+
+def test_quality_single_run(client, monkeypatch):
+    from threading import Event
+
+    import quality
+    entered, release = Event(), Event()
+    def run():
+        entered.set()
+        release.wait(5)
+        return sample_quality()
+    monkeypatch.setattr(quality, "execute", run)
+    assert client.post("/api/quality").status_code == 403
+    headers = {"X-KnowledgeForge": "evaluate"}
+    with monkeypatch.context() as m:
+        real = quality.Thread
+        jobs = []
+        def thread(**kwargs):
+            jobs.append(real(**kwargs))
+            return jobs[-1]
+        m.setattr(quality, "Thread", thread)
+        try:
+            assert client.post("/api/quality", headers=headers).status_code == 202
+            assert entered.wait(2)
+            assert client.get("/api/quality").json()["running"]
+            assert client.post("/api/quality", headers=headers).status_code == 409
+        finally:
+            release.set()
+            jobs[0].join(5)
+    result = client.get("/api/quality").json()
+    assert not result["running"] and len(result["runs"]) == 1
+
+
+def test_quality_failure_and_recovery(client, monkeypatch):
+    import quality
+    monkeypatch.setattr(quality, "execute", Mock(side_effect=ValueError("private detail")))
+    quality.worker()
+    data = client.get("/api/quality").json()
+    assert not data["running"] and "failed" in data["error"] and "private detail" not in data["error"]
+    monkeypatch.setattr(quality, "execute", sample_quality)
+    quality.worker()
+    assert client.get("/api/quality").json()["error"] is None
+
+
+def test_quality_worker_drops_cloud_and_index(monkeypatch):
+    import quality
+    monkeypatch.setenv("AWS_PROFILE", "test")
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "test")
+    monkeypatch.setenv("INDEX_PATH", "private")
+    run = Mock(return_value=Mock(stdout='{}'))
+    monkeypatch.setattr(quality.subprocess, "run", run)
+    quality.execute()
+    env = run.call_args.kwargs["env"]
+    assert not set(env).intersection({"AWS_PROFILE","BEDROCK_MODEL_ID","INDEX_PATH"})
+    assert env["AWS_EC2_METADATA_DISABLED"] == "true"
+
+
+def test_rerank_comparison(client, monkeypatch):
+    import app
+    import retrieval
+    observed = []
+    monkeypatch.setattr(app.app.state, "observe_ranking", observed.extend, raising=False)
+    client.post("/upload", files={"file": ("guide.md", "## Atlas\nAtlas release\n## Orion\nOrion release")})
+    monkeypatch.setattr(retrieval.reranker, "scores", lambda q, passages: [1., 2.])
+    result = client.post("/chat", json={"question": "Atlas release"}).json()
+    assert len(observed)==2 and result["sources"] == observed[::-1]
+
+
+def test_verifier_dashboard_fixtures():
+    import evidence
+    import quality
+    for passage, claim, expected in json.loads((quality.DATA / "claims.json").read_text()):
+        _, status = evidence.verify(claim, [{"excerpt": passage}])
+        assert (status == "supported") == expected, claim
+
+
+def test_quality_history_limit(client, monkeypatch):
+    import quality
+    for _ in range(31):
+        quality.save(sample_quality())
+    runs = client.get("/api/quality").json()["runs"]
+    assert len(runs) == 30 and runs[0]["id"] == 31 and runs[-1]["id"] == 2
+    monkeypatch.setattr(quality, "dataset", lambda: "different")
+    assert client.get("/api/quality").json()["runs"] == []

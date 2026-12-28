@@ -57,3 +57,20 @@
 .feedback button,.feedback select{border:1px solid #dddbea;border-radius:12px;padding:5px 9px;background:white;font:inherit;color:inherit}
 .feedback button[aria-pressed=true],.feedback button:hover{background:#efecff;color:#5336c2;border-color:#a597e8}
 @media(max-width:500px){#trace{padding:15px}#trace .spanRow{grid-template-columns:96px 1fr 64px;font-size:11px}#dashboard .metric strong{font-size:18px}}
+#evaluate{padding:12px 18px;font-size:14px}
+#suites{background:#eae9f5;padding:4px;border-radius:11px;gap:2px}
+#suites button{padding:8px 12px;border-radius:8px;color:#615979;font-size:14px}
+#suites button[aria-pressed=true]{background:white;color:#573ec1;font-weight:600;box-shadow:0 2px 4px #24184815}
+#qualityPage select{max-width:100%}
+#qualityPage .cases{max-height:380px;margin-top:10px}
+#qualityPage th{position:sticky;top:0;background:white}
+#qualityPage td:first-child{white-space:normal;min-width:185px}
+#qualityPage .warn{background:#fff0df;color:#994900}
+#qualityPage .deltaBad{color:#ae2446}
+#qualityPage .deltaGood{color:#08725f}
+#qualityPage details{border-top:1px solid var(--edge);padding:10px 0;font-size:13px}
+#qualityPage summary{cursor:pointer;line-height:1.7}
+#qualityPage summary span{margin-right:8px}
+#qualityPage #checks{margin-top:14px}
+#qualityPage p{line-height:1.5}
+@media(max-width:550px){#mode{display:none}#views a{font-size:12px;padding:6px 8px}#qualityPage .cards{grid-template-columns:repeat(2,minmax(0,1fr))}}

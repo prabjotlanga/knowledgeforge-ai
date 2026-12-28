@@ -6,7 +6,7 @@
 
 Ask questions about PDFs, Markdown and text files. Expand a citation to check the original passage and page.
 
-[Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Observability](#observability) · [Troubleshooting](#troubleshooting)
+[Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Observability](#observability) · [RAG quality](#rag-quality-dashboard) · [Troubleshooting](#troubleshooting)
 
 ## Architecture
 
@@ -251,6 +251,25 @@ Titan uploads add embedding costs separately. Mantle and offline embeddings run 
 4. [Retrieval](retrieval.py) merges both rankings using reciprocal rank fusion (k = 60). Each selected file gets a turn in the 20-candidate pool. A [local cross-encoder](reranker.py) scores each question and passage together, then the app returns up to five passages. The analytics search time includes reranking.
 5. Without @mentions, a single letter-prefix numeric code such as `ERR-5042` requires an exact match. Other unscoped searches keep candidates with vector similarity ≥ 0.32 or cross-encoder logit ≥ −5. These are heuristics. Similar topics can still produce irrelevant results.
 6. Offline, Mantle and Titan use separate collections. Optional Titan/Nova mode retains fixed windows and four vector results. Both cloud modes run local claim checks. Readers should still review citations.
+
+## RAG quality dashboard
+
+Open **Quality** in the [Mantle app](http://127.0.0.1:8001/#quality) or [offline app](http://127.0.0.1:8000/#quality). Choose **Run evaluation**. Before the first run, the cards show the checked-in baseline. Each run starts a separate local Python process with a temporary Chroma index, one worker at a time and a five-minute timeout. It reads only the bundled synthetic corpus and makes no Bedrock calls. First use may download local models.
+
+![Quality dashboard with baseline comparisons, run history and reranking changes](docs/quality.png)
+
+*Two local runs over the bundled evaluation data. Latency varies by machine.*
+
+| View | What to look for |
+|---|---|
+| Development and Holdout | 48 and 16 labeled questions respectively. A hit requires both the expected filename and evidence text. Both suites use the same 16 documents. |
+| Hit@1, Hit@4 and MRR@4 | How often evidence appears first or within four results, and the average reciprocal rank with misses scored as zero. |
+| Negative rejection | Share of the 8 development or 4 holdout negative questions that returned no passages. This measures retrieval behavior before answer generation. |
+| Reranker impact | Compares fusion order with reranked order on the same eligible candidates. Ranks beyond five count as misses. This isolates ordering, not candidate selection. |
+| Retrieval cases | Filter for misses, ranks below baseline, false hits or changes after reranking. |
+| Evidence verifier | Expand each [fixed claim](evaluation/claims.json) to see its source, expected decision and actual result. These 10 checks include contradictions, wrong numbers and invalid citations. They do not estimate the hallucination rate of generated responses. |
+
+The history menu selects a completed run. The chart includes the baseline and all retained runs for the current dataset. Build IDs fingerprint local code and dependencies. The [same comparison rule as CI](evaluation/check.py) flags retrieval regressions. [Quality history](quality.py) keeps the latest 30 completed runs in a separate SQLite table, with ranks, numeric summaries and decisions. Questions and labels come from the fixtures. Evaluation traffic stays out of chat analytics. Reproduce the full run with `uv run python benchmark.py --dashboard`.
 
 ## Retrieval benchmark
 

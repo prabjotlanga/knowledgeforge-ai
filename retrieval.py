@@ -92,7 +92,7 @@ def fuse(*lists):
     return [k for k, _ in scores.most_common(POOL)]
 
 
-def search(store, question, vector, names, meter=None):
+def search(store, question, vector, names, meter=None, *, observe=None):
     global _snapshot
     with lock:
         if _snapshot is None or _snapshot.store is not store:
@@ -129,8 +129,11 @@ def search(store, question, vector, names, meter=None):
     with stage(meter, "rerank_ms"):
         scores = reranker.scores(question, [c["excerpt"] for c in candidates])
     # Keep semantic matches even when the cross-encoder underrates a paraphrase.
-    ranked = [corpus.docs[k] for score, k in sorted(zip(scores, keys), key=lambda x: -x[0])
-              if names or exact is not None or k in strong or score >= -5]
+    eligible = [(score, key) for score, key in zip(scores, keys)
+                if names or exact is not None or key in strong or score >= -5]
+    if observe is not None:
+        observe([corpus.docs[key] for _, key in eligible[:LIMIT]])
+    ranked = [corpus.docs[k] for _, k in sorted(eligible, key=lambda x: -x[0])]
     reserved = [next(c for c in ranked if c["file"] == name)
                 for name in names if any(c["file"] == name for c in ranked)]
     return (reserved + [c for c in ranked if c not in reserved])[:LIMIT]
