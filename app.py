@@ -1,29 +1,30 @@
-from uuid import uuid4
-from contextlib import asynccontextmanager
-from functools import lru_cache
+import asyncio
 import hashlib
 import json
 import os
 import re
-from pathlib import Path
-
-import asyncio
 import time
+from contextlib import asynccontextmanager
+from functools import lru_cache
+from pathlib import Path
 from typing import Literal
-from fastapi.staticfiles import StaticFiles
-import telemetry
-import retrieval
-import httpx
-import mantle
+from uuid import uuid4
+
 import boto3
 import chromadb
-from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
-from fastapi import FastAPI, HTTPException, UploadFile, Request
-from fastapi.responses import JSONResponse
+import httpx
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi.responses import FileResponse
+from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
+
+import mantle
+import retrieval
+import telemetry
+
 
 @asynccontextmanager
 async def lifespan(_app):

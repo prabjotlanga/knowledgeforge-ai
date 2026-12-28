@@ -3,9 +3,8 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-import chromadb
-
 import boto3
+import chromadb
 import uvicorn
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi.testclient import TestClient

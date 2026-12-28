@@ -1,11 +1,11 @@
 """Content-free, local request history for the single-user dashboard."""
-import logging
 import json
-from collections import Counter
+import logging
 import math
 import os
 import sqlite3
 import time
+from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
 from statistics import mean

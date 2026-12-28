@@ -11,3 +11,7 @@ KnowledgeForgeBedrock.json
 *.key
 
 *.sqlite3*
+
+.coverage
+htmlcov/
+coverage.xml

@@ -1,11 +1,11 @@
 """Run with the target checkout as the working directory."""
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
-from time import perf_counter
+from pathlib import Path
 from statistics import median
+from time import perf_counter
 
 from fastapi.testclient import TestClient
 

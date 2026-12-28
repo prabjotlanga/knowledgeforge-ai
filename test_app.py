@@ -1,18 +1,19 @@
-import json
 import io
+import json
 from unittest.mock import Mock
 
 import pytest
-from fastapi.testclient import TestClient
 from botocore.exceptions import ClientError
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.delenv("BEDROCK_MODEL_ID", raising=False)
     monkeypatch.setenv("INDEX_PATH", str(tmp_path))
-    import app
     import chromadb
+
+    import app
     db = chromadb.EphemeralClient()
     monkeypatch.setattr(app, "index", db.create_collection(tmp_path.name[:40], embedding_function=None))
     with TestClient(app.app) as c:
@@ -295,7 +296,6 @@ def test_reupload_replaces_only_identical_v1_revision(client):
 
 
 def test_rerank_pool_and_mentions(client, monkeypatch):
-    import app
     import retrieval
     for name in ["one.md", "two.md"]:
         text = "\n".join(f"## Topic {i}\nAtlas policy {i}" for i in range(25))
@@ -350,8 +350,9 @@ def test_percentiles_errors_and_paging(client):
 
 
 def test_old_analytics_migration(client):
-    import telemetry
     import time
+
+    import telemetry
     with telemetry.database() as db:
         db.execute("""CREATE TABLE old AS SELECT ts,mode,action,status,duration,input,output,
             embedding,complete,cost,passages,cited,upstream,embed_ms,search_ms,inference_ms FROM events""")

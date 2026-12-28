@@ -1,8 +1,8 @@
 """Local passage segmentation, BM25, reciprocal rank fusion and reranking."""
-from collections import Counter, defaultdict
-from itertools import zip_longest
 import math
 import re
+from collections import Counter, defaultdict
+from itertools import zip_longest
 from threading import RLock
 
 import reranker

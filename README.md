@@ -1,5 +1,9 @@
 # KnowledgeForge AI
 
+[![CI](https://github.com/prabjotlanga/knowledgeforge-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/prabjotlanga/knowledgeforge-ai/actions/workflows/ci.yml)
+[![RAG evaluation](https://github.com/prabjotlanga/knowledgeforge-ai/actions/workflows/rag-evaluation.yml/badge.svg?branch=main)](https://github.com/prabjotlanga/knowledgeforge-ai/actions/workflows/rag-evaluation.yml)
+[![Security](https://github.com/prabjotlanga/knowledgeforge-ai/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/prabjotlanga/knowledgeforge-ai/actions/workflows/security.yml)
+
 Ask questions about PDFs, Markdown and text files. Expand a citation to check the original passage and page.
 
 [Run GPT-OSS 20B on Bedrock Mantle](#run-with-bedrock-mantle) · [Try offline search](#try-it-without-aws) · [Observability](#observability) · [Troubleshooting](#troubleshooting)
@@ -236,6 +240,32 @@ On 16 new questions over the same 16 synthetic Markdown files, the expected evid
 ```bash
 uv run python benchmark.py
 uv run python benchmark.py --holdout
+```
+
+## Continuous integration
+
+The badges link to live GitHub Actions runs on `main`. All three workflows run on pull requests, pushes to `main` and manual dispatch. They use Python 3.13 on Linux. No AWS credentials or paid inference calls are required.
+
+| Workflow | Checks | Results |
+|---|---|---|
+| [CI](.github/workflows/ci.yml) | Locked uv install, Ruff and pytest with mocked AWS calls | HTML and XML coverage artifact |
+| [RAG evaluation](.github/workflows/rag-evaluation.yml) | Real local MiniLM and cross-encoder on 48 development and 16 holdout questions plus 12 negative queries | Comparison in the run summary and per-question JSON artifact |
+| [Security](.github/workflows/security.yml) | Full-history Gitleaks scan, pip-audit of locked runtime dependencies and Python CodeQL | Dependency report and GitHub code scanning alerts |
+
+**Reading the checks.** The retrieval job fails if either suite loses hits at rank 1 or 4, lowers MRR@4, or returns passages for more negative queries than its [recorded baseline](evaluation/README.md). Median latency is informational because hardware varies. Inspect failures before updating a baseline. These checks evaluate evidence retrieval, independent of generated answer quality.
+
+**Security policy.** The security workflow also runs weekly. [Dependabot](.github/dependabot.yml) checks uv and Actions updates weekly. The [audit policy](.github/audit.py) reports eight existing advisory IDs on ChromaDB 1.5.9 and orjson 3.13.0 that had no listed fix at setup. A new finding, a listed fix, or an incomplete audit fails the dependency check. A passing run can still have outstanding advisories or CodeQL alerts. Review the job summary and repository Security tab. The Gitleaks exception applies only to the public tokenizer digest in `reranker.py`.
+
+Reproduce the quality checks from the repository root. Actions retains the reports for 14 days.
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked pytest -q --cov=app --cov=mantle --cov=retrieval --cov=reranker --cov=telemetry --cov=start_bedrock
+reports=$(mktemp -d)
+uv run --locked python benchmark.py > "$reports/run.json"
+uv run --locked python benchmark.py --holdout > "$reports/holdout-run.json"
+uv run --locked python evaluation/check.py "$reports"
 ```
 
 ## Development notes
