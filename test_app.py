@@ -698,3 +698,12 @@ def test_quality_history_limit(client, monkeypatch):
     assert len(runs) == 30 and runs[0]["id"] == 31 and runs[-1]["id"] == 2
     monkeypatch.setattr(quality, "dataset", lambda: "different")
     assert client.get("/api/quality").json()["runs"] == []
+
+
+
+def test_citation_punctuation_consistency():
+    import evidence
+    sources = [{"excerpt": "The release captain approves the rollback."}]
+    for suffix in (" [1]", " [1].", ". [1]"):
+        assert evidence.verify("Rollback requires the release captain's approval" + suffix,
+                               sources)[1] == "supported"

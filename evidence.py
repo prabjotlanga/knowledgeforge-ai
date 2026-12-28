@@ -40,6 +40,10 @@ def supported(text, claim):
     if not set(NUMBERS.findall(claim)) <= set(NUMBERS.findall(text)):
         return False
     tokenizer, session = load()
+    # A citation can come before or after the final period. Give the NLI
+    # tokenizer the same complete sentence in either case.
+    if not claim.endswith((".", "!", "?")):
+        claim += "."
     pair = tokenizer.encode(text, claim)
     if len(pair.ids) > 512:
         return False  # Never silently discard part of a claim.
