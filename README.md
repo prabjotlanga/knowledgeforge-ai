@@ -10,7 +10,7 @@ Ask questions about PDFs, Markdown and text files. Expand a citation to check th
 
 ## Architecture
 
-The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and combines MiniLM vector search with BM25 and a local cross-encoder. The model receives the question, retrieved passages and their filenames. AWS credentials stay on the server.
+The live demo runs on a Mac and uses **GPT-OSS 20B on Amazon Bedrock Mantle** in Oregon. FastAPI indexes files locally and combines MiniLM vector search with BM25 and a local cross-encoder. The model receives the question, retrieved passages, filenames and brief prior context on recognized follow-ups. AWS credentials stay on the server.
 
 ![KnowledgeForge architecture showing FastAPI and ChromaDB on the Mac, with IAM-authorized calls to Amazon Bedrock Mantle in Oregon](docs/architecture.svg)
 
@@ -31,6 +31,7 @@ sequenceDiagram
     API->>DB: Store passages, vectors and page references
     API-->>UI: Show indexed files
     UI->>API: Who approves a rollback?
+    API->>API: Resolve follow-ups using temporary chat memory
     API->>DB: Rank passages within selected files or the full index
     DB-->>API: Return vector candidates
     API->>API: Fuse with BM25 and rerank up to 20 candidates
@@ -38,8 +39,8 @@ sequenceDiagram
     alt Matching evidence
         API->>M: Sign and send question and numbered passages
         M-->>API: GPT-OSS 20B answer and token counts
-        API->>API: Validate citation numbers
-        API-->>UI: Show answer, sources and token usage
+        API->>API: Validate citations and check each claim locally with DeBERTa
+        API-->>UI: Show supported claims or abstain, with sources and token usage
     else No matches
         API-->>UI: Report no matches without calling AWS
     end
@@ -58,7 +59,7 @@ uv sync --locked --python 3.13
 uv run python -m pytest -q
 ```
 
-The first run downloads Chroma’s MiniLM model (about 80 MB). The first search also downloads a [MiniLM cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) and tokenizer (about 92 MB) to `.data/reranker/`. The app checks both reranker files against pinned SHA-256 digests. After setup, offline search runs locally. The tests mock cloud calls. They require no AWS credentials. If you already have the repository, start in its root and skip the first two commands.
+The first run downloads Chroma’s MiniLM model (about 80 MB). The first search also downloads a [MiniLM cross-encoder](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) and tokenizer (about 92 MB) to `.data/reranker/`. The app checks both reranker files against pinned SHA-256 digests. The first generated-answer check or full test run downloads a [quantized DeBERTa NLI model](https://huggingface.co/Xenova/nli-deberta-v3-xsmall/tree/2a4f614a701367a02d51389039afc998faeda637) and tokenizer (about 109 MB) to `.data/verifier/`. Both files are checksum verified. Offline search does not require this verifier. The tests mock cloud calls. They require no AWS credentials. If you already have the repository, start in its root and skip the first two commands.
 
 ### 2. Configure AWS access
 
@@ -104,7 +105,7 @@ For an existing authorized role or a differently named user, set the same region
 
 ## Search and mention documents
 
-Type **@** or click **@** beside the question field. Filter the list by filename and choose with a click or the arrow keys and Enter. Repeat to include up to four files. Remove a selection with **×**. Selections apply to one question.
+Type **@** or click **@** beside the question field. Filter the list by filename and choose with a click or the arrow keys and Enter. Repeat to include up to four files. Remove a selection with **×**. Recognized follow-ups inherit the selected files. An explicit change of selection starts a new topic.
 
 For example, upload `atlas.md` and ask `@atlas.md Who authorizes a reversal?`. For a comparison, select two documents before asking what changed. Selecting a filename includes every indexed revision with that name.
 
@@ -114,7 +115,27 @@ The browser sends the selected names separately from the question. API clients c
 {"question": "Who approves a rollback?", "documents": ["atlas.md"]}
 ```
 
-With no selection, the app searches the active collection. A missing selection yields HTTP 404 and never falls back to other files. Each selected file gets one passage before the remaining slots are filled by relevance. Explicit selections can include weak matches, so check the cited excerpts.
+With no selection or inherited scope, the app searches the active collection. A missing selection yields HTTP 404 and never falls back to other files. Each selected file gets one passage before the remaining slots are filled by relevance. Explicit selections can include weak matches, so check the cited excerpts.
+
+## Chat memory and evidence verification
+
+Upload [atlas.md](atlas.md), leave **Chat memory** on and try these questions in order.
+
+| Question | Expected behavior |
+|---|---|
+| `@atlas.md When does Atlas deploy?` | The answer identifies Thursdays and cites the source. |
+| `Who approves its rollback?` | The app uses the Atlas context and retrieves the release captain passage again. |
+| `How much does its hosting cost?` | The file gives no price. The app should withhold an unsupported answer. |
+
+**Memory.** [Conversation handling](conversation.py) recognizes common English follow-up cues such as “its”, “they” and “what about”. It expands retrieval with the current topic and recent context. A fresh search supplies the evidence on every turn. Short prior exchanges may be sent to Bedrock for reference. This can increase input tokens. Cues are heuristic, so name the subject and select the file explicitly if the app misunderstands. An independent question starts a new topic.
+
+**Controls.** New chat clears the visible exchange and resets its context. Turning memory off discards the context while keeping visible messages. Reloading disconnects the tab. Index changes invalidate conversations across tabs. The single server process keeps up to 64 sessions with three turns each, truncated to 300 characters per question and accepted reply. Sessions expire after 30 minutes of inactivity and are pruned when a chat starts. Offline search remembers questions only.
+
+**API.** Pass the returned opaque `chat_id` in the next `POST /chat` body. Omit it to start fresh, or send `"memory": false` to disable storage. Reset with `POST /chat/reset` and `{"chat_id":"<returned ID>"}`. HTTP 409 means the context is unavailable. Restate the question without the old ID and reselect any files.
+
+**Evidence checks.** The [local verifier](evidence.py) expects one short sentence and a single citation per line. It checks the source ID, numeric values and whether the cited passage supports that sentence. It requires a model entailment score of at least 0.80. It checks up to 12 lines, withholding malformed, excessively long or weakly supported claims. A partial answer keeps only passing lines. If none pass, the app abstains. If the verifier fails, the server returns HTTP 503 without exposing the draft. This adds no separate Bedrock call.
+
+These checks are fallible. The model can miss contradictions, reject valid paraphrases or accept an irrelevant statement. It checks support against the cited text, not the accuracy of the original document. Open citations to review them. Offline mode only returns matching passages. In Analytics, open a new chat trace to inspect **Resolve context** and **Verify claims** timings.
 
 ## Remove documents
 
@@ -229,7 +250,7 @@ Titan uploads add embedding costs separately. Mantle and offline embeddings run 
 3. Chroma ranks vectors combining 384 MiniLM dimensions and 640 hashed-word dimensions (85% and 15% by squared norm). A separate in-memory BM25 index scores keyword matches and preserves codes like `AC-710`. It rebuilds on the first search after an edit or restart. Use a single server worker per collection.
 4. [Retrieval](retrieval.py) merges both rankings using reciprocal rank fusion (k = 60). Each selected file gets a turn in the 20-candidate pool. A [local cross-encoder](reranker.py) scores each question and passage together, then the app returns up to five passages. The analytics search time includes reranking.
 5. Without @mentions, a single letter-prefix numeric code such as `ERR-5042` requires an exact match. Other unscoped searches keep candidates with vector similarity ≥ 0.32 or cross-encoder logit ≥ −5. These are heuristics. Similar topics can still produce irrelevant results.
-6. Offline, Mantle and Titan use separate collections. Optional Titan/Nova mode retains fixed windows and four vector results. The app checks citation numbers. Readers should still verify each claim against the excerpt.
+6. Offline, Mantle and Titan use separate collections. Optional Titan/Nova mode retains fixed windows and four vector results. Both cloud modes run local claim checks. Readers should still review citations.
 
 ## Retrieval benchmark
 
@@ -260,7 +281,7 @@ The badges link to live GitHub Actions runs on `main`. All three workflows run o
 
 **Reading the checks.** The retrieval job fails if either suite loses hits at rank 1 or 4, lowers MRR@4, or returns passages for more negative queries than its [recorded baseline](evaluation/README.md). Median latency is informational because hardware varies. Inspect failures before updating a baseline. These checks evaluate evidence retrieval, independent of generated answer quality.
 
-**Security policy.** The security workflow also runs weekly. [Dependabot](.github/dependabot.yml) checks uv and Actions updates weekly. The [audit policy](.github/audit.py) reports eight existing advisory IDs on ChromaDB 1.5.9 and orjson 3.13.0 that had no listed fix at setup. A new finding, a listed fix, or an incomplete audit fails the dependency check. A passing run can still have outstanding advisories or CodeQL alerts. Review the job summary and repository Security tab. Gitleaks exceptions cover only the two public tokenizer digests in their respective source files.
+**Security policy.** The security workflow also runs weekly. [Dependabot](.github/dependabot.yml) checks uv and Actions updates weekly. The [audit policy](.github/audit.py) reports eight existing advisory IDs on ChromaDB 1.5.9 and orjson 3.13.0 that had no listed fix at setup. A new finding, a listed fix, or an incomplete audit fails the dependency check. A passing run can still have outstanding advisories or CodeQL alerts. Review the job summary and repository Security tab. Gitleaks exceptions cover only the listed public tokenizer digests in their respective source files.
 
 Reproduce the quality checks from the repository root. Actions retains the reports for 14 days.
 
@@ -278,5 +299,5 @@ uv run --locked python evaluation/check.py "$reports"
 
 - [app.py](app.py) contains the endpoints and retrieval logic. [index.html](index.html) renders the chat. Explore the [API docs](http://127.0.0.1:8000/docs) while the offline server runs.
 - [test_app.py](test_app.py) tests an empty index, repeat uploads, retrieval and unrelated queries without AWS. The live check in [start_bedrock.py](start_bedrock.py) runs separately.
-- Keep the server on loopback. This single-user demo has no authentication, OCR or conversational memory. Use trusted files only.
+- Keep the server on loopback. This single-user demo has no authentication or OCR. Use trusted files only.
 - Plaintext and vectors persist in `.data/`. Changed documents create new versions. Set `INDEX_PATH` to a fresh directory to start a separate index.

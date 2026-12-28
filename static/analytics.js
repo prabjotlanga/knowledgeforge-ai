@@ -80,7 +80,7 @@ function feedbackControls(box,id){
    bar.style.background=color
   }
  }
- const stages={parse_ms:'Parse & split',index_ms:'Embed & index',embed_ms:'Query embedding',search_ms:'Retrieval total',lexicon_ms:'Build BM25 index',vector_ms:'Vector search',bm25_ms:'BM25 search',fusion_ms:'Rank fusion',rerank_ms:'Reranking',prompt_ms:'Build evidence',inference_ms:'Model request',citation_ms:'Check citations'}
+ const stages={context_ms:'Resolve context',parse_ms:'Parse & split',index_ms:'Embed & index',embed_ms:'Query embedding',search_ms:'Retrieval total',lexicon_ms:'Build BM25 index',vector_ms:'Vector search',bm25_ms:'BM25 search',fusion_ms:'Rank fusion',rerank_ms:'Reranking',prompt_ms:'Build evidence',inference_ms:'Model request',citation_ms:'Check citations',verify_ms:'Verify claims'}
  const usd=n=>n==null?'—':n===0?'$0':n<1000?'<$0.000001':'$'+(n/1e9).toFixed(n<1e7?6:4)
  const timing=n=>n>0&&n<1?n.toFixed(2)+' ms':ms(n)
  let page=1

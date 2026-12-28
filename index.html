@@ -40,6 +40,13 @@ p{margin:0;color:#6a687f}#ideas{margin:26px auto 0;display:flex;gap:10px;justify
 #log,footer{width:min(100% - 42px,780px);margin:0 auto}
 article{margin:26px 0;overflow-wrap:anywhere}
 .ask{margin-left:auto;background:#ece8ff;color:#332568;border-radius:17px 17px 4px 17px;width:fit-content;max-width:86%;padding:12px 17px;white-space:pre-wrap}
+.memory{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;font-size:12px;color:#625d7d}
+.memory label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.memory input{accent-color:#674bd1}
+.memory span{text-align:right;overflow-wrap:anywhere}
+.evidence{display:inline-block;margin:0 0 10px;padding:5px 10px;background:#e4f7f2;color:#076556;border-radius:7px;font-size:12px}
+.evidence.warn{background:#fff2d9;color:#764708}
+.context{margin:6px 0;font-size:12px;color:#6356a7}
 .reply{white-space:pre-wrap;margin:10px 0}
 article details{background:white;border:1px solid #e1dfec;padding:13px 16px;border-radius:12px;margin:9px 0;font-size:14px}
 article summary{color:#5c46bf}article details div{margin-top:8px;white-space:pre-wrap}
@@ -104,7 +111,7 @@ dialog p{font-size:14px}dialog div{display:flex;gap:16px;justify-content:flex-en
 <h1>Ask your documents</h1><p id="welcome">Upload a file to get started.</p><div id="ideas"></div>
 </section>
 <div id="log" aria-live="polite"></div></div>
-<footer><div id="note" role="status"></div>
+<footer><div class="memory"><label><input id="remember" type="checkbox" checked>Chat memory</label><span id="memoryInfo">Up to 3 turns · 30 min idle</span></div><div id="note" role="status"></div>
 <div id="composer"><div id="picker" role="listbox" aria-label="Indexed documents" hidden></div>
 <div id="chips"></div>
 <form id="chat"><button id="mention" type="button" aria-label="Mention document" title="Mention a document">@</button><button type="button" id="attach" data-icon="clip" aria-label="Upload document"></button><textarea id="question" aria-label="Question" maxlength="1500" rows="1" aria-autocomplete="list" aria-controls="picker" aria-expanded="false" placeholder="Ask a question or type @ to select files…" required></textarea><button class="primary" id="send" data-icon="arrow" aria-label="Send question"></button></form></div>
@@ -173,8 +180,22 @@ function meter(u){
  })
 }
 meter()
+let chatId=null
+function memoryState(id,scope=[]){
+ chatId=id
+ $('memoryInfo').textContent=!$('remember').checked?'Each question stands alone':
+   id&&scope.length?'Follow-ups in '+scope.join(', '):id?'Follow-ups enabled · 30 min idle':'Up to 3 turns · 30 min idle'
+}
+function resetMemory(){
+ const old=chatId
+ memoryState(null)
+ if(old)fetch('/chat/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:old})})
+  .catch(()=>{$('note').textContent='Chat detached. Server context expires after inactivity.'})
+}
+$('remember').onchange=resetMemory
 let maxUploadMB
 function render(s){
+ memoryState(null)
  maxUploadMB=s.max_upload_mb
  $('limits').textContent='PDF, MD, TXT · Up to '+maxUploadMB+' MB'
  $('limits').title='Up to '+s.max_document_chunks.toLocaleString()+' text chunks per file'
@@ -184,7 +205,7 @@ function render(s){
  cloud=!!s.model
  $('mode').textContent=s.model==='openai.gpt-oss-20b'?'Mantle · GPT-OSS 20B':cloud?'Bedrock':'Offline search'
  $('mode').title=s.mode
- $('privacy').textContent=s.model==='openai.gpt-oss-20b'?'Local semantic search · Questions, passages and filenames go to AWS Mantle':cloud?'AWS receives document text and questions. Check answers against the sources.':'Local search only · No AWS charges'
+ $('privacy').textContent=s.model==='openai.gpt-oss-20b'?'AWS Mantle receives questions, relevant chat context, passages and filenames':cloud?'AWS receives document text, questions and relevant chat context. Check answers against the sources.':'Local search only · No AWS charges'
  $('count').textContent=s.files.length
  $('files').replaceChildren()
  $('clear').hidden=!s.files.length
@@ -238,13 +259,14 @@ function bottom(){$('scroll').scrollTop=$('scroll').scrollHeight}
 function lock(value,msg=''){
  busy=value;$('note').textContent=msg
  for(const button of document.querySelectorAll('.remove,#clear,#mention,#chips button'))button.disabled=value
- for(const id of ['question','attach','upload','send','new'])$(id).disabled=value
+ for(const id of ['question','attach','upload','send','new','remember'])$(id).disabled=value
 }
 async function request(path,options){
  const r=await fetch(path,options)
  const u=JSON.parse(r.headers.get('X-Usage'))
  if(u)meter(u)
  const data=await r.json()
+ if(r.status===409)memoryState(null)
  if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Check the file or question and try again.')
  return [data,u]
 }
@@ -341,6 +363,7 @@ q.onkeydown=e=>{
  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask(q.value)}
 }
 $('new').onclick=()=>{
+ resetMemory()
  if(location.hash==='#analytics')location.hash='chat'
  selected=[];chips();hidePicker();dismiss();$('log').replaceChildren();$('intro').hidden=false;q.value='';q.oninput();lock(false);q.focus()
 }
@@ -368,9 +391,16 @@ async function ask(text){
  q.value='';q.oninput();lock(true,cloud?'Searching and generating…':'Searching documents…');bottom()
  const box=add($('log'),'article','')
  try{
-  const [data,u]=await request('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:text,documents:docs})})
+  const [data,u]=await request('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:text,documents:docs,chat_id:chatId,memory:$('remember').checked})})
+  memoryState(data.chat_id,data.scope)
   add(box,'b',cloud?'KnowledgeForge':'Local search')
+  if(data.context_used)add(box,'div','Used chat context'+(data.scope.length?' · '+data.scope.join(', '):''),'context')
   add(box,'div',data.answer,'reply')
+  const labels={supported:'Evidence check passed',partial:'Some claims withheld',abstained:'Insufficient support',no_matches:'No matching evidence'}
+  if(labels[data.verification]){
+   const tag=add(box,'span',labels[data.verification],data.verification==='supported'?'evidence':'evidence warn')
+   tag.title='Automated checks can make mistakes. Open the citations to review the source.'
+  }
   data.sources.forEach((s,i)=>{
    const d=add(box,'details','')
    add(d,'summary','['+(i+1)+'] '+s.file+' · Page '+s.page)

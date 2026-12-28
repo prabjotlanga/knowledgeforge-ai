@@ -14,17 +14,18 @@ BASE = ("https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/"
 CACHE = Path(__file__).parent / ".data" / "reranker"
 
 
-def asset(name, expected):
-    path = CACHE / Path(name).name
+def asset(name, expected, base=None, cache=None):
+    base, cache = base or BASE, cache or CACHE
+    path = cache / Path(name).name
     if path.exists():
         with path.open("rb") as source:
             if file_digest(source, "sha256").hexdigest() == expected:
                 return path
-    CACHE.mkdir(parents=True, exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
     digest = sha256()
-    with TemporaryDirectory(dir=CACHE) as directory:
+    with TemporaryDirectory(dir=cache) as directory:
         temp = Path(directory) / path.name
-        with httpx.stream("GET", BASE + name, follow_redirects=True, timeout=90) as response, temp.open("wb") as output:
+        with httpx.stream("GET", base + name, follow_redirects=True, timeout=90) as response, temp.open("wb") as output:
             response.raise_for_status()
             for block in response.iter_bytes():
                 digest.update(block)

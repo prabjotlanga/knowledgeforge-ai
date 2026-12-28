@@ -43,11 +43,11 @@ def test_bedrock_meter(client, monkeypatch):
     runtime.invoke_model.side_effect = lambda **kw: {"body": io.BytesIO(
         b'{"embedding":[1.0,0.0],"inputTextTokenCount":50}')}
     runtime.converse.return_value = {"usage":{"inputTokens":2000,"outputTokens":500},
-        "output":{"message":{"content":[{"text":"Thursday [1]"}]}}}
-    upload = client.post("/upload",files={"file":("guide.md",b"x"*1200)})
+        "output":{"message":{"content":[{"text":"Atlas deploys on Thursday. [1]"}]}}}
+    upload = client.post("/upload",files={"file":("guide.md",b"Atlas deploys on Thursday. " + b"x"*1173)})
     assert usage(upload)["nanoUSD"] == 2000
     response = client.post("/chat",json={"question":"When?"})
-    assert response.json()["answer"] == "Thursday [1]"
+    assert response.json()["answer"] == "Atlas deploys on Thursday. [1]"
     assert usage(response) == dict(input=2000,output=500,embedding=50,complete=True,nanoUSD=241000)
     del runtime.converse.return_value["usage"]
     assert usage(client.post("/chat",json={"question":"When?"}))["nanoUSD"] is None
@@ -65,14 +65,14 @@ def test_mantle_local_search(client, monkeypatch):
     from botocore.credentials import Credentials
     session.return_value.get_credentials.return_value = Credentials("test", "test")
     post = Mock(return_value=app.mantle.httpx.Response(200, json={
-        "choices": [{"message": {"content": "Thursday [1]"}}],
+        "choices": [{"message": {"content": "Atlas deploys on Thursday. [1]"}}],
         "usage": {"prompt_tokens": 64, "completion_tokens": 5}}))
     monkeypatch.setattr(app.mantle.httpx, "post", post)
     client.post("/upload",files={"file":("atlas.md",b"Atlas deploys Thursdays")}).raise_for_status()
     client.post("/chat", json={"question":"bananas"}).raise_for_status()
     post.assert_not_called()
     res = client.post("/chat",json={"question":"When does Atlas deploy?"})
-    assert res.json()["answer"] == "Thursday [1]"
+    assert res.json()["answer"] == "Atlas deploys on Thursday. [1]"
     assert usage(res) == dict(input=64, output=5, embedding=0, complete=True, nanoUSD=5980)
     assert post.call_args.args[0].endswith(".api.aws/v1/chat/completions")
     monkeypatch.setenv("AWS_PROFILE", "knowledgeforge")
@@ -373,7 +373,7 @@ def test_mantle_trace_and_failure(client, monkeypatch):
     def generate(question, context, meter):
         meter.add("input", 100)
         meter.add("output", 20)
-        return "Thursday [1]"
+        return "Atlas deploys on Thursday. [1]"
     monkeypatch.setattr(app.mantle, "generate", generate)
     client.post("/chat", json={"question": "Atlas"}).raise_for_status()
     report = client.get("/api/analytics").json()
@@ -491,3 +491,96 @@ def test_patch_notification(tmp_path):
                                 text=True, capture_output=True)
         assert result.returncode == expected
         assert ("fixed in 99.0.0" in result.stdout) == bool(fixes)
+
+
+@pytest.mark.parametrize("draft,expected", [
+    ("Atlas deploys on Thursdays. [1]", "supported"),
+    ("Atlas deploys on Fridays. [1]", "abstained"),
+    ("Atlas does not deploy on Thursdays. [1]", "abstained"),
+    ("Atlas deploys on Thursdays and is free [1]", "abstained"),
+    ("Atlas deploys on Thursdays. [2]", "abstained"),
+    ("Atlas deploys on Thursdays. [3]", "abstained"),
+    ("Atlas deploys on Thursdays.", "abstained"),
+    ("Atlas deploys on Thursdays [1]. Atlas costs $99 [1].", "partial"),
+    ("Atlas deploys on Thursdays [1]\nAtlas costs $99", "partial"),
+])
+def test_claim_support(draft, expected):
+    import evidence
+    passages = [{"excerpt": "The Atlas service deploys on Thursdays."},
+                {"excerpt": "The garden grows tulips."}]
+    answer, status = evidence.verify(draft, passages)
+    assert status == expected and "$99" not in answer
+    if status == "abstained":
+        assert answer == evidence.ABSTAIN
+
+
+def test_chat_context_and_scope(client, monkeypatch):
+    import app
+    import telemetry
+    for file, doc in [("atlas.md", "Atlas deploys on Thursdays. The release captain approves rollbacks."),
+                      ("orion.md", "Orion ships on Tuesdays.")]:
+        client.post("/upload", files={"file": (file, doc)}).raise_for_status()
+    monkeypatch.setattr(app, "model", app.mantle.MODEL)
+    monkeypatch.setattr(app, "use_mantle", True)
+    generate = Mock(side_effect=["Atlas deploys on Thursdays [1]", "The release captain approves rollbacks [1]",
+                                 "Orion ships on Tuesdays [1]"])
+    monkeypatch.setattr(app.mantle, "generate", generate)
+    first = client.post("/chat", json={"documents": ["atlas.md"], "question": "When does Atlas deploy?"}).json()
+    token = first["chat_id"]
+    assert token and token != first["trace_id"] and not first["context_used"]
+    follow = client.post("/chat", json={"chat_id": token, "question": "Who approves its rollback?"}).json()
+    assert follow["context_used"] and follow["verification"] == "supported"
+    assert {s["file"] for s in follow["sources"]} == {"atlas.md"}
+    assert "Atlas" in generate.call_args.args[0]
+    changed = client.post("/chat", json={"chat_id": token, "question": "When does it ship?",
+                                          "documents": ["orion.md"]}).json()
+    assert not changed["context_used"] and "Atlas" not in generate.call_args.args[0]
+    assert {s["file"] for s in changed["sources"]} == {"orion.md"}
+    with telemetry.database() as db:
+        dump = " ".join(db.iterdump())
+    assert token not in dump and "Atlas" not in dump
+    assert {"context_ms", "verify_ms"} <= set(client.get("/api/analytics").json()["stages"])
+
+
+def test_expiry_and_bounded_memory(monkeypatch):
+    import conversation as memory
+    memory.invalidate()
+    monkeypatch.setattr(memory, "TTL", 10)
+    clock = Mock(return_value=10)
+    monkeypatch.setattr(memory, "time", Mock(monotonic=clock))
+    token = None
+    for i in range(6):
+        ctx = memory.begin(token, "What about it?", [])
+        token = memory.remember(ctx, str(i), "response")
+    assert len(memory.begin(token, "Explain it", []).turns) == 3
+    assert not memory.begin(token, "Where is Paris?", []).turns
+    clock.return_value = 21
+    with pytest.raises(memory.HTTPException) as error:
+        memory.begin(token, "What about it?", [])
+    assert error.value.status_code == 409
+
+
+def test_reset_disable_and_edit_invalidate_memory(client):
+    for name in ["atlas.md", "other.md"]:
+        client.post("/upload", files={"file": (name, "Atlas deploys Thursdays")}).raise_for_status()
+    def ask(**extra):
+        return client.post("/chat", json={"question": "Atlas", **extra})
+    assert ask(memory=False).json()["chat_id"] is None
+    one, two = ask().json()["chat_id"], ask().json()["chat_id"]
+    assert one and two and one != two
+    client.post("/chat/reset", json={"chat_id": one}).raise_for_status()
+    assert ask(chat_id=one).status_code == 409
+    assert ask(chat_id=two).status_code == 200
+    client.delete("/documents/atlas.md").raise_for_status()
+    assert ask(chat_id=two).status_code == 409
+
+
+def test_evidence_failure_withholds_draft(client, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "model", app.mantle.MODEL)
+    monkeypatch.setattr(app, "use_mantle", True)
+    client.post("/upload", files={"file": ("atlas.md", "Atlas deploys Thursdays")}).raise_for_status()
+    monkeypatch.setattr(app.mantle, "generate", Mock(return_value="Unverified statement [1]"))
+    monkeypatch.setattr(app.evidence, "supported", Mock(side_effect=ValueError("cache failed")))
+    response = client.post("/chat", json={"question": "Atlas"})
+    assert response.status_code == 503 and "Unverified statement" not in response.text
