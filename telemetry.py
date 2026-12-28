@@ -60,6 +60,8 @@ def category(action, status, meter):
         return meter.error
     if meter.upstream in (401, 403, 429):
         return {401: "Authentication", 403: "Access denied", 429: "Throttling"}[meter.upstream]
+    if status == 429:
+        return "Upload capacity"
     if status == 413:
         return "Upload limit"
     if status < 500:

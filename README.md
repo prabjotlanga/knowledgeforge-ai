@@ -242,6 +242,12 @@ uv run python benchmark.py
 uv run python benchmark.py --holdout
 ```
 
+## Security and upload limits
+
+Keep KnowledgeForge on loopback with trusted files. The embedded Chroma backend and model choices are fixed by the application. Local model files are checked before use. Upload one PDF, Markdown or text file at a time. Encrypted PDFs are rejected. In addition to the byte and chunk limits, PDF extraction has a 30-second timeout and 1,500-page limit. All documents are limited to 8 million extracted characters.
+
+See [SECURITY.md](SECURITY.md) for the eight unresolved dependency advisories, deployment assumptions and patch monitoring. The weekly Security job reports fixed versions when the advisory feed lists them.
+
 ## Continuous integration
 
 The badges link to live GitHub Actions runs on `main`. All three workflows run on pull requests, pushes to `main` and manual dispatch. They use Python 3.13 on Linux. No AWS credentials or paid inference calls are required.
@@ -254,7 +260,7 @@ The badges link to live GitHub Actions runs on `main`. All three workflows run o
 
 **Reading the checks.** The retrieval job fails if either suite loses hits at rank 1 or 4, lowers MRR@4, or returns passages for more negative queries than its [recorded baseline](evaluation/README.md). Median latency is informational because hardware varies. Inspect failures before updating a baseline. These checks evaluate evidence retrieval, independent of generated answer quality.
 
-**Security policy.** The security workflow also runs weekly. [Dependabot](.github/dependabot.yml) checks uv and Actions updates weekly. The [audit policy](.github/audit.py) reports eight existing advisory IDs on ChromaDB 1.5.9 and orjson 3.13.0 that had no listed fix at setup. A new finding, a listed fix, or an incomplete audit fails the dependency check. A passing run can still have outstanding advisories or CodeQL alerts. Review the job summary and repository Security tab. The Gitleaks exception applies only to the public tokenizer digest in `reranker.py`.
+**Security policy.** The security workflow also runs weekly. [Dependabot](.github/dependabot.yml) checks uv and Actions updates weekly. The [audit policy](.github/audit.py) reports eight existing advisory IDs on ChromaDB 1.5.9 and orjson 3.13.0 that had no listed fix at setup. A new finding, a listed fix, or an incomplete audit fails the dependency check. A passing run can still have outstanding advisories or CodeQL alerts. Review the job summary and repository Security tab. Gitleaks exceptions cover only the two public tokenizer digests in their respective source files.
 
 Reproduce the quality checks from the repository root. Actions retains the reports for 14 days.
 

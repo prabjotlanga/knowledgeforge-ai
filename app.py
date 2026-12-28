@@ -7,6 +7,7 @@ import time
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Literal
 from uuid import uuid4
 
@@ -15,15 +16,17 @@ import chromadb
 import httpx
 from botocore.exceptions import BotoCoreError, ClientError
 from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from pypdf import PdfReader
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
 
 import mantle
 import retrieval
 import telemetry
+import upload_guard
 
 
 @asynccontextmanager
@@ -35,6 +38,7 @@ async def lifespan(_app):
 
 app = FastAPI(lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
+upload_slots = BoundedSemaphore(2)
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
 MAX_DOCUMENT_CHUNKS = int(os.getenv("MAX_DOCUMENT_CHUNKS", "4000"))
 if min(MAX_UPLOAD_MB, MAX_DOCUMENT_CHUNKS) < 1:
@@ -43,7 +47,13 @@ if min(MAX_UPLOAD_MB, MAX_DOCUMENT_CHUNKS) < 1:
 model = os.getenv("BEDROCK_MODEL_ID")
 use_mantle = model == mantle.MODEL
 collection = "mantle_local_words" if use_mantle else ("titan_v2" if model else "offline_demo")
-db = chromadb.PersistentClient(path=os.getenv("INDEX_PATH", ".data"))
+def local_store(path):
+    settings = chromadb.config.Settings(
+        chroma_api_impl="chromadb.api.rust.RustBindingsAPI", anonymized_telemetry=False)
+    return chromadb.PersistentClient(path=path, settings=settings)
+
+
+db = local_store(os.getenv("INDEX_PATH", ".data"))
 index = db.get_or_create_collection(collection,
                                     embedding_function=None)
 if model and not use_mantle:
@@ -134,7 +144,17 @@ def embed(text, meter):
 
 @lru_cache(maxsize=1)
 def encoder():
-    return ONNXMiniLM_L6_V2()
+    model = ONNXMiniLM_L6_V2()
+    model._download_model_if_not_exists()
+    directory = model.DOWNLOAD_PATH / model.EXTRACTED_FOLDER_NAME
+    for filename, expected in (
+        ("model.onnx", "4f148ba8ae9c2c7fbee4af2b132db8d06c6a6545b47fc83bbb98c3d22b8393e6"),
+        ("tokenizer.json", "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0"),
+    ):
+        with (directory / filename).open("rb") as asset:
+            if hashlib.file_digest(asset, "sha256").hexdigest() != expected:
+                raise HTTPException(503, "MiniLM cache integrity check failed.")
+    return model
 
 
 def local_vectors(texts):
@@ -224,10 +244,25 @@ def clear_documents(confirm: bool = False):
     return status()
 
 
-@app.post("/upload")
-def upload(file: UploadFile, request: Request):
-    name = Path(file.filename or "").name
+@app.post("/upload", openapi_extra={"requestBody": {"required": True, "content": {
+    "multipart/form-data": {"schema": {"type": "object", "required": ["file"],
+    "properties": {"file": {"type": "string", "format": "binary"}}}}}}})
+async def upload(request: Request):
     limit = MAX_UPLOAD_MB * 1_000_000
+    if not upload_slots.acquire(blocking=False):
+        raise HTTPException(429, "Two uploads are already running. Try again shortly.")
+    try:
+        file = await upload_guard.read_upload(request, limit)
+        try:
+            return await run_in_threadpool(index_upload, file, request, limit)
+        finally:
+            await file.close()
+    finally:
+        upload_slots.release()
+
+
+def index_upload(file: UploadFile, request: Request, limit: int):
+    name = upload_guard.validate(file)
     if file.size is not None and file.size > limit:
         raise HTTPException(413, f"Maximum file size is {MAX_UPLOAD_MB} MB")
     digest = hashlib.sha256(name.encode())
@@ -239,12 +274,7 @@ def upload(file: UploadFile, request: Request):
     with telemetry.stage(request.state.meter, "parse_ms"):
         chunks = []
         try:
-            if name.lower().endswith(".pdf"):
-                pages = (p.extract_text() or "" for p in PdfReader(file.file).pages)
-            elif name.lower().endswith((".md", ".txt")):
-                pages = [file.file.read().decode()]
-            else:
-                raise ValueError()
+            pages = upload_guard.pages(file, name)
             for page, text in enumerate(pages, 1):
                 passages = (retrieval.split_page(text) if not model or use_mantle else
                             (text[i:i+1000].strip() for i in range(0, len(text), 850)))
@@ -291,7 +321,7 @@ def upload(file: UploadFile, request: Request):
     return status()
 
 
-class Question(BaseModel):
+class Question(BaseModel, extra="forbid"):
     documents: list[str] = Field(default_factory=list, max_length=4)
     question: str = Field(min_length=1, max_length=1500)
 

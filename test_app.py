@@ -382,3 +382,112 @@ def test_mantle_trace_and_failure(client, monkeypatch):
     monkeypatch.setattr(app.mantle, "generate", Mock(side_effect=app.HTTPException(502, "hidden")))
     assert client.post("/chat", json={"question": "Atlas"}).status_code == 502
     assert client.get("/api/analytics").json()["categories"] == {"Model request": 1}
+
+
+def test_local_storage_only(client, monkeypatch, tmp_path):
+    from chromadb.api.rust import RustBindingsAPI
+
+    import app
+    monkeypatch.setenv("CHROMA_API_IMPL", "chromadb.api.fastapi.FastAPI")
+    store = app.local_store(str(tmp_path / "isolated"))
+    assert isinstance(store._server, RustBindingsAPI)
+    assert store.get_settings().is_persistent
+    assert not store.get_settings().anonymized_telemetry
+    assert app.index._embedding_function is None
+    assert client.post("/chat", json={"question": "Atlas", "embedding_function": "custom"}).status_code == 422
+    result = client.post("/upload", files={"file": ("a.txt", b"Atlas")}, data={"model": "custom"})
+    assert result.status_code == 400 and app.index.count() == 0
+
+
+def test_unverified_encoder_rejected(monkeypatch, tmp_path):
+    import app
+    fake = Mock(DOWNLOAD_PATH=tmp_path, EXTRACTED_FOLDER_NAME="onnx")
+    (tmp_path / "onnx").mkdir()
+    (tmp_path / "onnx/model.onnx").write_bytes(b"invalid cache")
+    monkeypatch.setattr(app, "ONNXMiniLM_L6_V2", lambda: fake)
+    with pytest.raises(app.HTTPException) as error:
+        app.encoder.__wrapped__()
+    assert error.value.status_code == 503
+    fake.assert_not_called()
+
+
+@pytest.mark.parametrize("name,data,status", [
+    ("bad.exe", b"text", 415), ("notes.txt", b"a\0b", 400), ("a.md", b"\xff", 400),
+    ("bad.pdf", b"plain", 400), ("bad.pdf", b"%PDF-broken", 400),
+    ("bad.md", b"%PDF-test", 400), ("../a.txt", b"text", 400),
+    ("a"*252+".txt", b"text", 400), ("a\u202etxt.md", b"text", 400),
+])
+def test_invalid_documents(client, name, data, status):
+    assert client.post("/upload", files={"file": (name, data)}).status_code == status
+    assert not client.get("/status").json()["files"]
+
+
+def test_stream_budget_and_single_file(client, monkeypatch):
+    import app
+    monkeypatch.setattr(app, "MAX_UPLOAD_MB", 1)
+    headers = {"Content-Type": "multipart/form-data; boundary=example"}
+    stream = iter([b"--example\r\n", b"x"*1_100_000])
+    assert client.post("/upload", content=stream, headers=headers).status_code == 413
+    files = [("file", ("a.md", b"one")), ("file", ("b.md", b"two"))]
+    assert client.post("/upload", files=files).status_code == 400
+    assert app.index.count() == 0
+
+
+def test_pdf_limits_and_page_numbers(client, monkeypatch):
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    import upload_guard
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=300)
+    page = writer.add_blank_page(width=300, height=300)
+    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                             NameObject("/Subtype"): NameObject("/Type1"),
+                             NameObject("/BaseFont"): NameObject("/Helvetica")})
+    page["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/F1"): font})
+    stream = DecodedStreamObject()
+    stream.set_data(b"BT /F1 12 Tf 20 200 Td (Atlas deploys Thursdays) Tj ET")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    def send():
+        out = io.BytesIO()
+        writer.write(out)
+        return client.post("/upload", files={"file": ("guide.pdf", out.getvalue())})
+    with monkeypatch.context() as m:
+        m.setattr(upload_guard, "MAX_PAGES", 1)
+        assert send().status_code == 413
+    with monkeypatch.context() as m:
+        m.setattr(upload_guard, "MAX_TEXT", 5)
+        assert send().status_code == 413
+    with monkeypatch.context() as m:
+        m.setattr(upload_guard.subprocess, "run", Mock(side_effect=upload_guard.subprocess.TimeoutExpired("pdf",30)))
+        assert send().status_code == 413
+    assert not client.get("/status").json()["files"]
+    assert send().status_code == 200
+    assert client.post("/chat", json={"question":"Atlas"}).json()["sources"][0]["page"] == 2
+    writer.encrypt("test-only")
+    assert send().status_code == 400
+
+
+def test_upload_capacity(client):
+    import app
+    with app.upload_slots, app.upload_slots:
+        assert client.post("/upload", files={"file": ("a.txt", b"Atlas")}).status_code == 429
+    assert client.post("/upload", files={"file": ("a.txt", b"Atlas")}).status_code == 200
+
+
+def test_patch_notification(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    audit = Path(__file__).parent / ".github" / "audit.py"
+    report = tmp_path / "scan.json"
+    issue = {"id": "PYSEC-2026-311", "fix_versions": []}
+    for fixes, expected in [([], 0), (["99.0.0"], 1)]:
+        issue["fix_versions"] = fixes
+        report.write_text(json.dumps({"dependencies": [
+            {"name": "chromadb", "version": "1.5.9", "vulns": [issue]}]}))
+        result = subprocess.run([sys.executable, str(audit), str(report)], check=False,
+                                text=True, capture_output=True)
+        assert result.returncode == expected
+        assert ("fixed in 99.0.0" in result.stdout) == bool(fixes)

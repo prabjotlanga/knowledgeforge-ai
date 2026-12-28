@@ -6,3 +6,9 @@ description = "Public SHA-256 digest of the pinned tokenizer.json"
 condition = "AND"
 paths = ['''^reranker\.py$''']
 regexes = ['''^d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66$''']
+
+[[allowlists]]
+description = "Public SHA-256 digest of the Chroma MiniLM tokenizer"
+condition = "AND"
+paths = ['''^app\.py$''']
+regexes = ['''^da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0$''']

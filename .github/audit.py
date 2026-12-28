@@ -13,6 +13,7 @@ if not packages:
     raise SystemExit("Empty scan")
 print("## Dependency audit\n")
 findings = set()
+updates = set()
 blocked = False
 for package in packages:
     if "skip_reason" in package:
@@ -22,9 +23,15 @@ for package in packages:
         issue = vuln["id"]
         fixes = vuln["fix_versions"]
         fail = issue not in BASELINE.get(key, set()) or bool(fixes)
+        if fixes:
+            updates.add(f"- **{key[0]} {key[1]}** · {issue} · fixed in {', '.join(fixes)}")
         blocked |= fail
         status = "Action required" if fail else "Existing, no published fix"
         findings.add(f"- {key[0]} {key[1]} · {issue} · {status}")
+if updates:
+    print("### Patches available\n")
+    print("\n".join(sorted(updates)))
+    print("\nUpdate the lockfile and rerun CI and both retrieval suites.\n")
 print(f"{len(findings)} distinct findings\n")
 print("\n".join(sorted(findings)))
 sys.exit(int(blocked))
